@@ -23,7 +23,7 @@ function M.entry(paths)
         "\t\t<fullname>Livros</fullname>",
         "\t\t<path>" .. xmlEscape(paths.books) .. "/</path>",
         "\t\t<extension>.epub .EPUB .txt .TXT .rsvp .RSVP</extension>",
-        "\t\t<command>" .. xmlEscape(paths.app) .. "/abrir.sh %ROM%</command>",
+        "\t\t<command>bash " .. xmlEscape(paths.app) .. "/abrir.sh %ROM%</command>",
         "\t\t<platform>books</platform>",
         "\t\t<theme>books</theme>",
         "\t</system>",

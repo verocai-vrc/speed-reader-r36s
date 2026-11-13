@@ -1,0 +1,43 @@
+Capítulo 1: Como funciona
+
+Olá! Este é o Leitor RSVP, e você já está usando ele. Em vez de uma página cheia de linhas, você vê uma palavra por vez, sempre no mesmo lugar da tela. Seus olhos param de pular de um lado para o outro, e a leitura fica mais rápida e mais leve.
+
+RSVP quer dizer apresentação visual serial rápida. O nome é complicado, mas a ideia é simples: as palavras chegam até você, e você só precisa olhar para um ponto.
+
+Repare na letra colorida no meio de cada palavra. Ela é a letra de foco. O leitor coloca essa letra sempre embaixo das marcas da guia, para que seu olhar encontre a palavra no mesmo lugar. Mantenha os olhos ali e deixe o texto vir.
+
+O ritmo não é fixo. Palavras longas e palavras difíceis ficam um pouco mais na tela. No fim de uma frase, de uma vírgula ou de um parágrafo, o leitor faz uma pequena pausa, como você faria lendo em voz alta. Tudo isso pode ser ajustado.
+
+Se você nunca leu assim, comece devagar, com uns 250 ou 300 ppm, que quer dizer palavras por minuto. Depois de alguns dias, suba aos poucos. Muita gente chega a 500 ppm sem perder o fio da história.
+
+Capítulo 2: Os botões
+
+O botão A começa a leitura e pausa quando você quiser. Pausado, você vê a palavra anterior e a próxima, para não perder o lugar.
+
+As setas para cima e para baixo mudam a velocidade. O número aparece no canto de baixo, junto com a barra de progresso e o tempo que falta para terminar o livro.
+
+As setas para a esquerda e para a direita voltam ou avançam uma frase inteira. Se você se distraiu, é só voltar uma frase.
+
+Os botões L1 e R1 pulam um parágrafo. Os gatilhos L2 e R2 pulam um capítulo inteiro.
+
+O botão X mostra a página: o parágrafo atual por inteiro, com a palavra onde você está em destaque. Ali, as setas para os lados trocam de parágrafo, e o A volta a ler a partir do ponto marcado.
+
+O botão Y abre a lista de capítulos. Escolha um e aperte A para ir até ele.
+
+O Start abre os ajustes. Você pode mudar o tamanho da letra, a fonte, o tema escuro ou claro, as pausas e a posição da letra de foco. Há também a fonte OpenDyslexic, feita para quem tem dislexia.
+
+O B volta para a lista de livros e guarda o ponto onde você parou. Se o console desligar de repente, o leitor também guarda sozinho a cada pausa, a cada capítulo e a cada dez segundos de leitura.
+
+Se algo travar, segure Select e aperte Start. O leitor fecha e você volta para o menu de jogos.
+
+Capítulo 3: Seus livros
+
+Para colocar livros no console, tire o cartão de memória e coloque no computador. Abra a partição chamada EASYROMS e procure a pasta books. Copie seus livros para dentro dela.
+
+O leitor abre arquivos EPUB, TXT e RSVP. Livros com proteção de cópia, o tal DRM, não podem ser abertos. Arquivos PDF também não.
+
+Na primeira vez que você abre um livro grande, o leitor leva alguns segundos preparando o texto. Da segunda vez em diante, ele abre quase na hora.
+
+Você também pode achar seus livros no menu principal do console, no sistema Livros, ao lado dos jogos. Lá dá para marcar seus favoritos, do mesmo jeito que você faz com um jogo.
+
+Pronto. Agora escolha um livro, aperte A e boa leitura!

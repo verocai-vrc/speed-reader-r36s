@@ -59,7 +59,7 @@ return {
         T.ok(not registro.has(xml))
         local p = paths.detect("/roms/ports/leitor-rsvp", {})
         local entry = registro.entry(p)
-        T.ok(entry:find("<command>/roms/ports/leitor-rsvp/abrir.sh %ROM%</command>", 1, true), entry)
+        T.ok(entry:find("<command>bash /roms/ports/leitor-rsvp/abrir.sh %ROM%</command>", 1, true), entry)
         T.ok(entry:find("<path>/roms/books/</path>", 1, true))
         local with = assert(registro.insert(xml, entry))
         T.ok(registro.has(with))

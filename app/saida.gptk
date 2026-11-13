@@ -1,0 +1,3 @@
+# Configuração do gptokeyb para o Leitor RSVP.
+# Nenhuma tecla é mapeada aqui: o próprio app lê o controle pelo SDL.
+# O gptokeyb só fica rodando para a saída de emergência Select+Start, que encerra o love.
