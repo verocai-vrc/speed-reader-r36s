@@ -5,7 +5,7 @@ local fsutil = require("fsutil")
 local M = {}
 local q = fsutil.shellQuote
 
-M.RESTART_MESSAGE = "Livros instalado. Reinicie o EmulationStation: Start → Quit → Restart EmulationStation."
+M.RESTART_MESSAGE = "Livros instalado. Reinicie o EmulationStation: Start › Quit › Restart EmulationStation."
 M.SAMPLE_BOOK = "Bem-vindo ao Leitor RSVP.txt"
 
 local function xmlEscape(s)

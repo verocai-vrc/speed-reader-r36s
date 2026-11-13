@@ -68,8 +68,10 @@ function M:button(name)
     elseif name == "a" then
         local target = self.first
         if self.highlight and self.highlight >= self.first and self.highlight <= self.last then target = self.highlight end
-        self.reader.session:seek(target)
+        local s = self.reader.session
+        s:seek(target)
         self.app:pop()
+        s:play(self.ctx.now())
     elseif name == "b" then self.app:pop()
     end
 end

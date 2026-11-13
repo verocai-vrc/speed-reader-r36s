@@ -78,4 +78,34 @@ return {
         i:keyPressed("backspace", 3)
         T.eq(names(i:poll(4)), "b")
     end,
+    ["saida.gptk manda cada botão para a tecla do mesmo botão lógico"] = function()
+        -- O gptokeyb roda junto com o app; se um botão virasse a tecla de outro, um aperto valeria dois.
+        local pads = { a = "a", b = "b", x = "x", y = "y", start = "start", back = "select", l1 = "leftshoulder",
+            r1 = "rightshoulder", up = "dpup", down = "dpdown", left = "dpleft", right = "dpright" }
+        local gptkNames = { esc = "escape", enter = "return" }
+        local f = assert(io.open("app/saida.gptk"))
+        local map = {}
+        for line in f:lines() do
+            local k, v = line:match("^%s*([%w_]+)%s*=%s*([%w_]+)%s*$")
+            if k then map[k] = v end
+        end
+        f:close()
+        for gpButton, padButton in pairs(pads) do
+            local key = map[gpButton]
+            T.ok(key, "saida.gptk sem " .. gpButton)
+            local now = 1000
+            local i = input.new()
+            i:gamepadPressed(padButton, now)
+            i:keyPressed(gptkNames[key] or key, now + 5)
+            local events = i:poll(now + 10)
+            T.eq(#events, 1, gpButton .. " -> " .. key)
+        end
+        for _, trig in ipairs({ "l2", "r2" }) do
+            T.ok(map[trig], "saida.gptk sem " .. trig)
+            local i = input.new()
+            i:gamepadAxis(trig == "l2" and "triggerleft" or "triggerright", 1, 1000)
+            i:keyPressed(map[trig], 1005)
+            T.eq(#i:poll(1010), 1, trig .. " -> " .. map[trig])
+        end
+    end,
 }

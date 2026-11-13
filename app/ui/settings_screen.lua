@@ -76,7 +76,7 @@ function M:confirmRemove()
             onOk = function()
                 local ok = registro.uninstall(ctx.paths, ctx.run)
                 ctx.app:push(Message.new(ok
-                    and "Sistema Livros removido. Reinicie o EmulationStation: Start → Quit → Restart EmulationStation."
+                    and "Sistema Livros removido. Reinicie o EmulationStation: Start › Quit › Restart EmulationStation."
                     or "O sistema Livros não estava registrado, ou não consegui alterar o arquivo."))
             end,
         }))
