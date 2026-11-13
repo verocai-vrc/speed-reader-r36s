@@ -1,25 +1,22 @@
 -- Porte das funções de classificação de rsvpnano/src/text/UnicodeText.h.
 -- As categorias gerais vêm de unicode_data.lua (gerado), equivalentes às do HarfBuzz no Nano.
 local data = require("unicode_data")
+local utf8util = require("utf8util")
 
 local M = {}
 
-local count = #data / 3
+local cat, cjk = data.cat, data.cjk
+local catCount, cjkCount = #cat / 3, #cjk / 2
 local floor = math.floor
 
 local function category(cp)
-    if cp >= 0x10000 then
-        -- Fora do BMP: ideogramas CJK estendidos são Lo; o resto não interessa ao ritmo.
-        if (cp >= 0x20000 and cp <= 0x323AF) then return 5 end
-        return 0
-    end
-    local lo, hi = 1, count
+    local lo, hi = 1, catCount
     while lo <= hi do
         local mid = floor((lo + hi) / 2)
         local base = (mid - 1) * 3
-        if cp < data[base + 1] then hi = mid - 1
-        elseif cp > data[base + 2] then lo = mid + 1
-        else return data[base + 3] end
+        if cp < cat[base + 1] then hi = mid - 1
+        elseif cp > cat[base + 2] then lo = mid + 1
+        else return cat[base + 3] end
     end
     return 0
 end
@@ -72,11 +69,31 @@ for _, v in ipairs({
 
 function M.isVowel(cp) return VOWELS[M.toLowercase(cp)] == true end
 
--- Scripts CJK (Han, Hiragana, Katakana) para o texto; só para manter a semântica de isCjkText.
-function M.isCjk(cp)
-    return (cp >= 0x3040 and cp <= 0x30FF) or (cp >= 0x3400 and cp <= 0x4DBF) or (cp >= 0x4E00 and cp <= 0x9FFF)
-        or (cp >= 0xF900 and cp <= 0xFAFF) or (cp >= 0x20000 and cp <= 0x323AF) or (cp >= 0x31F0 and cp <= 0x31FF)
-        or (cp >= 0xFF66 and cp <= 0xFF9D)
+-- Script Han, Hiragana ou Katakana (UnicodeText::isCjkScript sobre hb_unicode_script).
+local function isCjk(cp)
+    local lo, hi = 1, cjkCount
+    while lo <= hi do
+        local mid = floor((lo + hi) / 2)
+        local base = (mid - 1) * 2
+        if cp < cjk[base + 1] then hi = mid - 1
+        elseif cp > cjk[base + 2] then lo = mid + 1
+        else return true end
+    end
+    return false
+end
+M.isCjk = isCjk
+
+-- UnicodeText::isCjkText: há algum caractere CJK e nenhum outro caractere de palavra.
+function M.isCjkText(text)
+    local found = false
+    for _, cp in utf8util.iter(text) do
+        if isCjk(cp) then
+            found = true
+        elseif M.isWordCharacter(cp) then
+            return false
+        end
+    end
+    return found
 end
 
 return M

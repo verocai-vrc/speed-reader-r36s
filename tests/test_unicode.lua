@@ -68,6 +68,15 @@ return {
         T.eq(unicode.toLowercase(0x139), 0x13A)
         T.eq(unicode.toLowercase(0xD7), 0xD7) -- × não muda
     end,
+    ["planos suplementares e scripts CJK"] = function()
+        T.ok(unicode.isUppercaseLetter(0x1D400)) -- 𝐀 matemático (Lu)
+        T.ok(unicode.isLowercaseLetter(0x10428)) -- caso do teste do Nano
+        T.ok(unicode.isDigit(0x0966))
+        T.ok(unicode.isCjkText("吾輩"))
+        T.ok(unicode.isCjkText("る。"))
+        T.ok(not unicode.isCjkText("abc吾"))
+        T.ok(not unicode.isCjkText("。"))
+    end,
     ["espaço em branco"] = function()
         T.ok(unicode.isWhitespace(0xA0))
         T.ok(unicode.isWhitespace(0x2003))
