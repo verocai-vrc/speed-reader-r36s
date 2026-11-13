@@ -61,7 +61,7 @@ end
 -- Caminhos relativos de arquivos sob `dir`, até `maxDepth` níveis (separados por \0, seguros para qualquer nome).
 function M.walk(dir, maxDepth)
     local files = {}
-    local cmd = ("cd %s 2>/dev/null && find . -maxdepth %d -type f -print0 2>/dev/null")
+    local cmd = ("cd %s 2>/dev/null && find -L . -maxdepth %d -type f -print0 2>/dev/null")
         :format(M.shellQuote(dir), maxDepth or 4)
     local p = io.popen(cmd)
     if not p then return files end

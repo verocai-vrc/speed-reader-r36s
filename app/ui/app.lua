@@ -1,0 +1,68 @@
+-- Pilha de telas. Cada tela: enter(), update(now), draw(), button(name, rep, now), leave(),
+-- e opcionalmente cover() (outra tela entrou por cima) e resume() (voltou a ser a do topo).
+local App = {}
+App.__index = App
+
+function App.new(ctx)
+    return setmetatable({ ctx = ctx, stack = {} }, App)
+end
+
+function App:top() return self.stack[#self.stack] end
+
+function App:push(screen)
+    local top = self:top()
+    if top and top.cover then top:cover() end
+    screen.app, screen.ctx = self, self.ctx
+    self.stack[#self.stack + 1] = screen
+    if screen.enter then screen:enter() end
+end
+
+function App:pop()
+    local s = table.remove(self.stack)
+    if s and s.leave then s:leave() end
+    local top = self:top()
+    if not top then return self:quit() end
+    if top.resume then top:resume() end
+end
+
+function App:replace(screen)
+    local s = table.remove(self.stack)
+    if s and s.leave then s:leave() end
+    screen.app, screen.ctx = self, self.ctx
+    self.stack[#self.stack + 1] = screen
+    if screen.enter then screen:enter() end
+end
+
+function App:button(name, rep, now)
+    if name == "quit" then return self:quit() end
+    local top = self:top()
+    if top and top.button then top:button(name, rep, now) end
+end
+
+function App:update(now)
+    local top = self:top()
+    if top and top.update then top:update(now) end
+end
+
+function App:draw()
+    local top = self:top()
+    if top and top.draw then top:draw() end
+end
+
+-- Fecha todas as telas gravando o que houver: cada uma recebe leave(), do topo para a base.
+function App:shutdown()
+    if self.closed then return end
+    self.closed = true
+    for i = #self.stack, 1, -1 do
+        local s = self.stack[i]
+        if s.leave then pcall(s.leave, s) end
+    end
+    self.stack = {}
+end
+
+function App:quit()
+    self:shutdown()
+    love.event.quit()
+end
+
+return App

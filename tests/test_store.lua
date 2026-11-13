@@ -132,4 +132,16 @@ return {
         T.ok(items[1].lastRead ~= nil)
         T.eq(items[1].key, k)
     end,
+    ["biblioteca segue links simbólicos para livros"] = function()
+        local dir = tempDir()
+        local books, outside = dir .. "/books", dir .. "/fora"
+        fsutil.mkdirp(books)
+        fsutil.mkdirp(outside)
+        writeFile(outside .. "/Livro Real.txt", "Oi.")
+        os.execute("ln -s " .. fsutil.shellQuote(outside .. "/Livro Real.txt") .. " " .. fsutil.shellQuote(books .. "/Livro Real.txt"))
+        local items = library.scan(books, store.new(dir .. "/dados"))
+        T.eq(#items, 1)
+        T.eq(items[1].rel, "Livro Real.txt")
+        T.eq(fsutil.size(items[1].path), 3)
+    end,
 }
