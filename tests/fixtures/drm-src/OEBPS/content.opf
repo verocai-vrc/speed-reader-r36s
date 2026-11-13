@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">urn:uuid:leitor-rsvp-teste-3</dc:identifier>
+    <dc:title>Livro de Teste &amp; Companhia</dc:title>
+    <dc:creator id="autor">Ana Teste</dc:creator>
+    <dc:language>pt-BR</dc:language>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="capa" href="capa.xhtml" media-type="application/xhtml+xml"/>
+    <item id="c1" href="cap1.xhtml" media-type="application/xhtml+xml"/>
+    <item id="c2" href="texto/cap%202.xhtml" media-type="application/xhtml+xml"/>
+    <item id="css" href="estilo.css" media-type="text/css"/>
+  </manifest>
+  <spine>
+    <itemref idref="capa"/>
+    <itemref idref="c1"/>
+    <itemref idref="c2"/>
+  </spine>
+</package>

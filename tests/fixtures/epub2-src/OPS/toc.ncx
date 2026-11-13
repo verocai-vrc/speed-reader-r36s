@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><navMap>
+<navPoint id="n0" playOrder="1"><navLabel><text>Livro Dois</text></navLabel><content src="a.html"/></navPoint>
+<navPoint id="n1" playOrder="2"><navLabel><text>Primeira Parte</text></navLabel><content src="a.html"/></navPoint>
+<navPoint id="n2" playOrder="3"><navLabel><text>Segunda Parte</text></navLabel><content src="sub/b.html#s2"/></navPoint>
+</navMap></ncx>

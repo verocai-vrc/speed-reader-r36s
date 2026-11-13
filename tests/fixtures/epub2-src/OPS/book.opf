@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
+<dc:title>Livro Dois</dc:title><dc:creator opf:role="aut">Beto &amp; Cia</dc:creator><dc:identifier id="id">x2</dc:identifier>
+</metadata>
+<manifest>
+<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+<item id="a" href="a.html" media-type="application/xhtml+xml"/>
+<item id="b" href="sub/b.html" media-type="application/xhtml+xml"/>
+<item id="font" href="fonte.otf" media-type="application/vnd.ms-opentype"/>
+</manifest>
+<spine toc="ncx"><itemref idref="a"/><itemref idref="b"/></spine>
+</package>
