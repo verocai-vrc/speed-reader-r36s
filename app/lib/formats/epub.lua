@@ -7,6 +7,7 @@ local bookbuilder = require("bookbuilder")
 
 local M = {}
 M.DRM_MESSAGE = "Este livro tem DRM e não pode ser aberto."
+M.PROGRESS_BLOCKS = 300 -- avisa o progresso dentro de documentos grandes
 
 local find, lower = string.find, string.lower
 
@@ -293,6 +294,7 @@ function M.parse(archive, name, onProgress)
                 end
             end
             for k, block in ipairs(blocks) do
+                if onProgress and k % M.PROGRESS_BLOCKS == 0 then onProgress((i - 1 + k / #blocks) / #spine) end
                 if k == 1 and docTitle then b:chapter(docTitle) end
                 for _, t in ipairs(startsAt[k] or {}) do b:chapter(t) end
                 if #toc == 0 and block.heading and block.heading <= 2 then b:chapter(translatePage(block.text)) end

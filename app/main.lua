@@ -5,7 +5,6 @@ love.filesystem.setRequirePath("lib/?.lua;lib/?/init.lua;ui/?.lua;?.lua")
 local appDir = love.filesystem.getSource():gsub("/+$", "")
 package.path = appDir .. "/lib/?.lua;" .. appDir .. "/ui/?.lua;" .. package.path
 
-local fsutil = require("fsutil")
 local paths = require("paths")
 local store = require("store")
 local theme = require("theme")
@@ -25,15 +24,6 @@ end
 local function run(cmd)
     local r = os.execute(cmd .. " >/dev/null 2>&1")
     return r == 0 or r == true
-end
-
--- Item para abrir um livro pelo caminho (relativo à pasta de livros quando estiver nela).
-local function itemFor(path)
-    local normalize = require("normalize")
-    local rel = path
-    local books = ctx.paths.books .. "/"
-    if path:sub(1, #books) == books then rel = path:sub(#books + 1) end
-    return { path = path, rel = rel, key = ctx.store:key(rel, fsutil.size(path)), title = normalize.baseName(path) }
 end
 
 local function parseActions(spec)
@@ -66,7 +56,7 @@ function love.load(arg)
     end
     if bookArg then
         ctx.direct = true
-        app:push(require("loading_screen").new(itemFor(bookArg)))
+        app:push(require("loading_screen").new(require("library").itemFor(bookArg, p.books, st)))
     else
         app:push(require("library_screen").new())
         if os.getenv("LEITOR_SEM_REGISTRO") ~= "1" then

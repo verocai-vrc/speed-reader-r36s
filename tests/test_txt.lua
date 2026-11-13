@@ -35,4 +35,22 @@ return {
         T.eq(txt.parse("", "vazio.txt"):count(), 0)
         T.eq(txt.parse("\r\n \n", "vazio.txt"):count(), 0)
     end,
+    ["TXT grande avisa o progresso enquanto lê"] = function()
+        local lines = {}
+        for i = 1, 20000 do lines[i] = "Linha " .. i .. " com algumas palavras." end
+        local calls = {}
+        local book = txt.parse(table.concat(lines, "\n"), "grande.txt", function(f) calls[#calls + 1] = f end)
+        T.eq(book:count(), 20000 * 5)
+        T.ok(#calls >= 3, "poucos avisos: " .. #calls)
+        for k = 2, #calls do T.ok(calls[k] >= calls[k - 1], "progresso voltou") end
+        T.ok(calls[#calls] <= 1)
+    end,
+    ["RSVP grande avisa o progresso enquanto lê"] = function()
+        local lines = { "@title Grande" }
+        for i = 1, 20000 do lines[#lines + 1] = "Linha " .. i .. " aqui." end
+        local calls = {}
+        local book = require("formats.rsvpfile").parse(table.concat(lines, "\n"), "g.rsvp", function(f) calls[#calls + 1] = f end)
+        T.eq(book.title, "Grande")
+        T.ok(#calls >= 3, "poucos avisos: " .. #calls)
+    end,
 }

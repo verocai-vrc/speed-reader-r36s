@@ -59,7 +59,13 @@ function M:finish(book, err)
     end
 end
 
-function M:button() end
+-- B desiste de preparar o livro (o cache só é gravado quando a preparação termina).
+function M:button(name)
+    if name == "b" then
+        self.co = nil
+        self.app:pop()
+    end
+end
 
 function M:draw()
     local t = self.ctx.theme()
@@ -69,6 +75,7 @@ function M:draw()
     local pct = math.floor(self.fraction * 100 + 0.5)
     draw.text(draw.ui(20), "Preparando livro… " .. pct .. "%", 60, 222, w, "center", t.subtle)
     draw.progressBar(60, 266, w, 8, self.fraction, t)
+    draw.hints({ { "B", "cancelar" } }, t)
 end
 
 return M

@@ -6,12 +6,11 @@ local bookbuilder = require("bookbuilder")
 
 local M = {}
 
-function M.parse(bytes, name)
+function M.parse(bytes, name, onProgress)
     local text = txt.decode(bytes)
     local b = bookbuilder.new()
     local title, author
-    for line in (text .. "\n"):gmatch("([^\n]*)\n") do
-        line = line:gsub("\r$", "")
+    txt.eachLine(text, function(line)
         local trimmed = normalize.stripBom(line)
         if trimmed == "" then
             b:newParagraph()
@@ -31,7 +30,7 @@ function M.parse(bytes, name)
         else
             b:text(line)
         end
-    end
+    end, onProgress)
     if not title or title == "" then title = normalize.baseName(name) end
     return b:build({ title = title, author = author or "" })
 end

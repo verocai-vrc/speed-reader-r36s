@@ -30,9 +30,8 @@ local function openBook(path, onProgress)
     end
     local data = readFile(path)
     if not data then return nil, "Não consegui abrir este arquivo." end
-    if onProgress then onProgress(1) end
-    if ext == "txt" then return require("formats.txt").parse(data, path) end
-    return require("formats.rsvpfile").parse(data, path)
+    if ext == "txt" then return require("formats.txt").parse(data, path, onProgress) end
+    return require("formats.rsvpfile").parse(data, path, onProgress)
 end
 
 -- Devolve Book ou nil e a mensagem para mostrar.

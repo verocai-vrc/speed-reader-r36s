@@ -144,4 +144,20 @@ return {
         T.eq(items[1].rel, "Livro Real.txt")
         T.eq(fsutil.size(items[1].path), 3)
     end,
+    ["livro aberto pelo ES tem a mesma chave que na biblioteca"] = function()
+        local dir = tempDir()
+        local books = dir .. "/books"
+        fsutil.mkdirp(books)
+        writeFile(books .. "/Meu Livro.txt", "Oi.")
+        local s = store.new(dir .. "/dados")
+        local fromList = library.scan(books, s)[1]
+        for _, p in ipairs({ books .. "/Meu Livro.txt", books .. "//Meu Livro.txt", books .. "/./Meu Livro.txt" }) do
+            local it = library.itemFor(p, books, s)
+            T.eq(it.rel, "Meu Livro.txt", p)
+            T.eq(it.key, fromList.key, p)
+            T.eq(it.title, "Meu Livro")
+        end
+        local outside = library.itemFor(dir .. "/fora.txt", books, s)
+        T.eq(outside.rel, dir .. "/fora.txt")
+    end,
 }

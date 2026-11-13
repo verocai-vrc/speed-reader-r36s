@@ -32,4 +32,15 @@ function M.scan(booksDir, store)
     return items
 end
 
+-- Item de um livro aberto pelo caminho (pelo ES): caminho limpo ("//" e "/./"), relativo à pasta de
+-- livros quando estiver nela, para a chave de progresso ser a mesma da biblioteca.
+function M.itemFor(path, booksDir, store)
+    local function clean(p) return (p:gsub("/%./", "/"):gsub("/+", "/")) end
+    path = clean(path)
+    local prefix = clean(booksDir .. "/")
+    local rel = path:sub(1, #prefix) == prefix and path:sub(#prefix + 1) or path
+    return { path = path, rel = rel, key = store:key(rel, fsutil.size(path)), ext = loader.extension(path),
+        title = normalize.baseName(path) }
+end
+
 return M

@@ -47,4 +47,19 @@ return {
         T.eq(r.session:index(), r.book.paraStarts[2])
         T.ok(r.session:playing())
     end,
+    ["leitura: a dica do B diz voltar, ou sair quando aberto direto pelo ES"] = function()
+        local Reader = require("reader_screen")
+        T.eq(Reader.backLabel({ direct = false }), "voltar")
+        T.eq(Reader.backLabel({ direct = true }), "sair")
+    end,
+    ["carregando: B cancela a preparação do livro"] = function()
+        local Loading = require("loading_screen")
+        local s = Loading.new({ path = "x.txt", rel = "x.txt", key = "k", title = "X" })
+        local popped = false
+        s.app = { pop = function() popped = true end }
+        s.co = coroutine.create(function() end)
+        s:button("b")
+        T.ok(popped, "devia voltar")
+        T.eq(s.co, nil)
+    end,
 }

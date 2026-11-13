@@ -112,6 +112,9 @@ function M:battery(now)
     return self.batteryPct
 end
 
+-- B volta à biblioteca; aberto direto pelo ES, B sai do app.
+function M.backLabel(ctx) return ctx.direct and "sair" or "voltar" end
+
 local function remaining(ms)
     local minutes = math.ceil(ms / 60000)
     if minutes >= 60 then return string.format("faltam %dh%02d", math.floor(minutes / 60), minutes % 60) end
@@ -203,7 +206,7 @@ function M:drawPaused(t, gTop, gBottom)
     draw.triangle(x + 11, cy, 20, "right", t.accent)
     draw.print(hf, label, x + 32, cy - hf:getHeight() / 2, t.subtle)
 
-    draw.hints({ { "X", "página" }, { "Y", "capítulos" }, { "lr", "frase" }, { "Start", "ajustes" }, { "B", "sair" } },
+    draw.hints({ { "X", "página" }, { "Y", "capítulos" }, { "lr", "frase" }, { "Start", "ajustes" }, { "B", M.backLabel(self.ctx) } },
         t, draw.H - 74)
 end
 

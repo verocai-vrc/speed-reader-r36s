@@ -140,4 +140,28 @@ return {
             T.ok(book:count() > 200000, "Guerra dos Tronos com " .. book:count() .. " palavras")
         end
     end,
+    ["EPUB de um documento só avisa o progresso dentro dele"] = function()
+        local paras = {}
+        for i = 1, 3000 do paras[i] = "<p>Parágrafo " .. i .. " do livro.</p>" end
+        local files = {
+            ["META-INF/container.xml"] = '<container><rootfiles><rootfile full-path="o.opf"/></rootfiles></container>',
+            ["o.opf"] = '<package version="2.0"><metadata><dc:title>Um</dc:title></metadata><manifest>'
+                .. '<item id="t" href="t.xhtml" media-type="application/xhtml+xml"/></manifest>'
+                .. '<spine><itemref idref="t"/></spine></package>',
+            ["t.xhtml"] = "<html><body>" .. table.concat(paras) .. "</body></html>",
+        }
+        local names = {}
+        for n in pairs(files) do names[#names + 1] = n end
+        local archive = {
+            has = function(_, n) return files[n] ~= nil end,
+            read = function(_, n) return files[n] end,
+            list = function() return names end,
+        }
+        local calls = {}
+        local book = epub.parse(archive, "um.epub", function(f) calls[#calls + 1] = f end)
+        T.eq(book:count(), 3000 * 4)
+        T.ok(#calls >= 3, "poucos avisos: " .. #calls)
+        for k = 2, #calls do T.ok(calls[k] >= calls[k - 1], "progresso voltou") end
+        T.eq(calls[#calls], 1)
+    end,
 }
