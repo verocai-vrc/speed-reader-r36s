@@ -1,0 +1,4 @@
+﻿Primeira linha com acentuação.
+Continua o parágrafo.
+
+Segundo parágrafo.
