@@ -1,0 +1,81 @@
+local input = require("input")
+
+local function names(events)
+    local t = {}
+    for _, e in ipairs(events) do t[#t + 1] = e.name .. (e.rep and "*" or "") end
+    return table.concat(t, ",")
+end
+
+return {
+    ["botão do gamepad vira nome lógico"] = function()
+        local i = input.new({ delay = 350, interval = 90 })
+        i:gamepadPressed("dpup", 0)
+        i:gamepadReleased("dpup", 50)
+        T.eq(names(i:poll(60)), "up")
+        i:gamepadPressed("leftshoulder", 100)
+        i:gamepadPressed("back", 100)
+        i:gamepadPressed("a", 100)
+        T.eq(names(i:poll(100)), "l1,select,a")
+    end,
+    ["repetição ao segurar direcional"] = function()
+        local i = input.new({ delay = 350, interval = 90 })
+        i:gamepadPressed("dpleft", 0)
+        T.eq(names(i:poll(0)), "left")
+        T.eq(names(i:poll(349)), "")
+        T.eq(names(i:poll(529)), "left*,left*")
+        T.eq(names(i:poll(530)), "left*")
+        i:gamepadReleased("dpleft", 540)
+        T.eq(names(i:poll(1000)), "")
+    end,
+    ["botões de ação não repetem"] = function()
+        local i = input.new({ delay = 350, interval = 90 })
+        i:gamepadPressed("a", 0)
+        T.eq(names(i:poll(2000)), "a")
+    end,
+    ["gatilho como eixo com histerese"] = function()
+        local i = input.new({ delay = 350, interval = 90 })
+        i:gamepadAxis("triggerleft", 0.7, 0)
+        i:gamepadAxis("triggerleft", 0.65, 10)
+        i:gamepadAxis("triggerleft", 0.2, 20)
+        i:gamepadAxis("triggerleft", 0.8, 30)
+        T.eq(names(i:poll(40)), "l2,l2")
+    end,
+    ["analógico vira direcional sem duplicar com o d-pad"] = function()
+        local i = input.new({ delay = 350, interval = 90 })
+        i:gamepadAxis("lefty", -0.9, 0)
+        i:gamepadPressed("dpup", 5)
+        i:gamepadAxis("lefty", -0.4, 10)
+        i:gamepadAxis("lefty", 0.1, 20)
+        T.eq(names(i:poll(30)), "up")
+        i:gamepadReleased("dpup", 40)
+        i:gamepadAxis("leftx", 0.95, 50)
+        T.eq(names(i:poll(60)), "right")
+    end,
+    ["select + start saem"] = function()
+        local i = input.new({ delay = 350, interval = 90 })
+        i:gamepadPressed("back", 0)
+        i:gamepadPressed("start", 10)
+        T.eq(names(i:poll(20)), "select,quit")
+        local j = input.new({ delay = 350, interval = 90 })
+        j:gamepadPressed("back", 0)
+        j:gamepadReleased("back", 100)
+        j:gamepadPressed("start", 400)
+        T.eq(names(j:poll(410)), "select,quit")
+        local k = input.new({ delay = 350, interval = 90 })
+        k:gamepadPressed("back", 0)
+        k:gamepadReleased("back", 100)
+        k:gamepadPressed("start", 900)
+        T.eq(names(k:poll(910)), "select,start")
+    end,
+    ["teclado"] = function()
+        local i = input.new({ delay = 350, interval = 90 })
+        for _, key in ipairs({ "space", "escape", "tab", "c", "return", "pageup", "pagedown", "home", "end", "f1",
+            "left", "up" }) do
+            i:keyPressed(key, 0)
+            i:keyReleased(key, 1)
+        end
+        T.eq(names(i:poll(2)), "a,b,x,y,start,l1,r1,l2,r2,select,left,up")
+        i:keyPressed("backspace", 3)
+        T.eq(names(i:poll(4)), "b")
+    end,
+}
