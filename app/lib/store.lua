@@ -1,0 +1,163 @@
+-- Configuração, progresso por livro e cache dos livros já processados (em dados/).
+local fsutil = require("fsutil")
+local book = require("book")
+
+local M = {}
+local Store = {}
+Store.__index = Store
+
+-- Versão do conteúdo do cache: mude ao alterar tokenizador ou formatos, para reprocessar os livros.
+M.CACHE_VERSION = 1
+
+M.DEFAULT_CONFIG = {
+    wpm = 300, longWordDelayMs = 200, complexWordDelayMs = 200, punctuationDelayMs = 200,
+    fontSize = 56, font = "atkinson", theme = "escuro", anchor = 35, focusHighlight = true, lastBook = nil,
+}
+
+local function escape(s)
+    return (tostring(s):gsub("[\\\n\r\t=]", { ["\\"] = "\\\\", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t",
+        ["="] = "\\e" }))
+end
+
+local function unescape(s)
+    return (s:gsub("\\(.)", { ["\\"] = "\\", n = "\n", r = "\r", t = "\t", e = "=" }))
+end
+
+local function serialize(t)
+    local keys = {}
+    for k in pairs(t) do keys[#keys + 1] = k end
+    table.sort(keys)
+    local lines = {}
+    for _, k in ipairs(keys) do
+        local v = t[k]
+        local kind = type(v)
+        if kind == "number" or kind == "boolean" or kind == "string" then
+            local tag = kind == "number" and "n" or (kind == "boolean" and "b" or "s")
+            lines[#lines + 1] = escape(k) .. "=" .. tag .. ":" .. escape(v)
+        end
+    end
+    return table.concat(lines, "\n") .. "\n"
+end
+
+-- Devolve a tabela, ou nil se alguma linha não tiver o formato chave=tipo:valor.
+local function parse(data)
+    if not data then return nil end
+    local t = {}
+    for line in data:gmatch("[^\n]+") do
+        local k, tag, v = line:match("^([^=]+)=([nbs]):(.*)$")
+        if not k then return nil end
+        k, v = unescape(k), unescape(v)
+        if tag == "n" then
+            v = tonumber(v)
+            if not v then return nil end
+        elseif tag == "b" then
+            v = v == "true"
+        end
+        t[k] = v
+    end
+    return t
+end
+
+function M.new(dataDir)
+    local self = setmetatable({ dir = dataDir }, Store)
+    fsutil.mkdirp(dataDir .. "/progresso")
+    fsutil.mkdirp(dataDir .. "/cache")
+    return self
+end
+
+function Store:loadConfig()
+    local cfg = {}
+    for k, v in pairs(M.DEFAULT_CONFIG) do cfg[k] = v end
+    local saved = parse(fsutil.readAll(self.dir .. "/config.txt"))
+    if saved then
+        for k, v in pairs(saved) do
+            local default = M.DEFAULT_CONFIG[k]
+            if default == nil or type(default) == type(v) then cfg[k] = v end
+        end
+    end
+    return cfg
+end
+
+function Store:saveConfig(cfg)
+    return fsutil.writeAtomic(self.dir .. "/config.txt", serialize(cfg))
+end
+
+-- FNV-1a de 32 bits do caminho relativo, em hexadecimal, mais o tamanho do arquivo.
+function Store:key(relPath, size)
+    local bit = require("bit")
+    local h = 0x811C9DC5
+    for i = 1, #relPath do
+        h = bit.bxor(h, relPath:byte(i))
+        h = bit.tobit(bit.lshift(h, 24) + bit.tobit(h * 403) + 0)
+    end
+    return bit.tohex(h) .. "-" .. tostring(size or 0)
+end
+
+function Store:progressPath(key) return self.dir .. "/progresso/" .. key .. ".txt" end
+
+function Store:loadProgress(key)
+    local p = parse(fsutil.readAll(self:progressPath(key)))
+    if not p or type(p.index) ~= "number" or p.index < 1 then return nil end
+    return p
+end
+
+function Store:saveProgress(key, p)
+    return fsutil.writeAtomic(self:progressPath(key), serialize(p))
+end
+
+function Store:cachePath(key) return self.dir .. "/cache/" .. key .. ".lrsvp" end
+
+-- Formato texto LRSVP1: cabeçalho, capítulos, e uma palavra por linha; termina com "FIM".
+function Store:saveBook(key, b)
+    local out = {}
+    out[1] = "LRSVP1 " .. M.CACHE_VERSION
+    out[2] = escape(b.title)
+    out[3] = escape(b.author)
+    out[4] = tostring(#b.words)
+    out[5] = table.concat(b.paraStarts, ",")
+    out[6] = tostring(#b.chapters)
+    for _, c in ipairs(b.chapters) do out[#out + 1] = c.first .. "\t" .. escape(c.title) end
+    out[#out + 1] = table.concat(b.words, "\n")
+    out[#out + 1] = "FIM\n"
+    return fsutil.writeAtomic(self:cachePath(key), table.concat(out, "\n"))
+end
+
+function Store:loadBook(key)
+    local data = fsutil.readAll(self:cachePath(key))
+    if not data or data:sub(-5) ~= "\nFIM\n" then return nil end
+    local pos = 1
+    local function line()
+        local e = data:find("\n", pos, true)
+        if not e then return nil end
+        local l = data:sub(pos, e - 1)
+        pos = e + 1
+        return l
+    end
+    if line() ~= "LRSVP1 " .. M.CACHE_VERSION then return nil end
+    local title, author = unescape(line() or ""), unescape(line() or "")
+    local count = tonumber(line())
+    local startsLine = line()
+    local nChapters = tonumber(line())
+    if not count or not startsLine or not nChapters then return nil end
+    local paraStarts = {}
+    for n in startsLine:gmatch("%d+") do paraStarts[#paraStarts + 1] = tonumber(n) end
+    local chapters = {}
+    for i = 1, nChapters do
+        local l = line()
+        local first, t = (l or ""):match("^(%d+)\t(.*)$")
+        if not first then return nil end
+        chapters[i] = { first = tonumber(first), title = unescape(t) }
+    end
+    local words, n = {}, 0
+    local body = data:sub(pos, #data - 5)
+    if count > 0 then
+        for w in (body .. "\n"):gmatch("([^\n]*)\n") do
+            n = n + 1
+            words[n] = w
+        end
+    end
+    if n ~= count then return nil end
+    return book.wrap({ title = title, author = author, words = words, paraStarts = paraStarts, chapters = chapters })
+end
+
+return M
