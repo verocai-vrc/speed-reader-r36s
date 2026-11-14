@@ -11,7 +11,10 @@ M.CACHE_VERSION = 1
 
 M.DEFAULT_CONFIG = {
     wpm = 300, longWordDelayMs = 200, complexWordDelayMs = 200, punctuationDelayMs = 200,
-    fontSize = 56, font = "atkinson", theme = "escuro", anchor = 35, focusHighlight = true, lastBook = nil,
+    fontSize = 56, font = "literata", theme = "grafite", anchor = 35, focusHighlight = true, lastBook = nil,
+    -- como o Nano: pausa no fim da frase, palavras vizinhas ao pausar, informações só com pausa
+    pauseMode = "frase", phantomWords = true, footer = "porcentagem",
+    showChapter = "pausado", showProgress = "pausado", showStatus = "sempre", guides = "discretas",
 }
 
 local function escape(s)

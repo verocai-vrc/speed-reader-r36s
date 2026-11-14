@@ -12,7 +12,7 @@ Se você nunca leu assim, comece devagar, com uns 250 ou 300 ppm, que quer dizer
 
 Capítulo 2: Os botões
 
-O botão A começa a leitura e pausa quando você quiser. Pausado, você vê a palavra anterior e a próxima, para não perder o lugar.
+O botão A começa a leitura. Apertado durante a leitura, ele deixa você terminar a frase e só então pausa. Se quiser parar na hora, aperte A duas vezes. Pausado, você vê as palavras vizinhas bem clarinhas, para não perder o lugar.
 
 As setas para cima e para baixo mudam a velocidade. O número aparece no canto de baixo, junto com a barra de progresso e o tempo que falta para terminar o livro.
 
@@ -24,7 +24,7 @@ O botão X mostra a página: o parágrafo atual por inteiro, com a palavra onde 
 
 O botão Y abre a lista de capítulos. Escolha um e aperte A para ir até ele.
 
-O Start abre os ajustes. Você pode mudar o tamanho da letra, a fonte, o tema escuro ou claro, as pausas e a posição da letra de foco. Há também a fonte OpenDyslexic, feita para quem tem dislexia.
+O Start abre os ajustes. Você pode mudar o tamanho da letra, a fonte e o tema de cores, como o Grafite, o Sépia ou o Noite âmbar. Também dá para escolher o que aparece na tela durante a leitura, as pausas e a posição da letra de foco. Há ainda a fonte OpenDyslexic e o tema Dislexia, feitos para quem tem dislexia.
 
 O B volta para a lista de livros e guarda o ponto onde você parou. Se o console desligar de repente, o leitor também guarda sozinho a cada pausa, a cada capítulo e a cada dez segundos de leitura.
 

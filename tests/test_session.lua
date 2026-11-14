@@ -116,4 +116,45 @@ return {
         s:pause(10400)
         T.ok(s:shouldSave(10400))
     end,
+    ["pedido de pausa espera o fim da frase"] = function()
+        local s = session.new(make({ "Uma frase longa aqui. Outra frase." }), cfg(), 1)
+        s:play(0)
+        local t = 0
+        while s:index() < 2 do t = t + 10; s:update(t) end
+        s:requestPause(t, "frase")
+        T.ok(s:playing(), "não devia pausar no meio da frase")
+        T.ok(s:pausePending())
+        for _ = 1, 400 do t = t + 10; s:update(t) end
+        T.ok(not s:playing(), "devia pausar no fim da frase")
+        T.ok(not s:pausePending())
+        T.eq(s:word(), "aqui.")
+    end,
+    ["segundo pedido de pausa pausa na hora"] = function()
+        local s = session.new(make({ "Uma frase longa aqui. Outra frase." }), cfg(), 1)
+        s:play(0)
+        s:requestPause(10, "frase")
+        s:requestPause(20, "frase")
+        T.ok(not s:playing())
+        T.eq(s:index(), 1)
+    end,
+    ["pausa imediata"] = function()
+        local s = session.new(make({ "Uma frase longa aqui." }), cfg(), 1)
+        s:play(0)
+        s:requestPause(10, "imediata")
+        T.ok(not s:playing())
+        T.ok(not s:pausePending())
+    end,
+    ["pedido de pausa no fim do livro pausa"] = function()
+        local s = session.new(make({ "a b c" }), cfg(), 1)
+        s:play(0)
+        s:requestPause(0, "frase")
+        for t = 10, 3000, 10 do s:update(t) end
+        T.ok(not s:playing())
+    end,
+    ["tempo que falta no capítulo"] = function()
+        local s = session.new(make({ "a b c d", "e f g h" }, { "Um", "Dois" }), cfg(300), 2)
+        T.eq(s:chapterRemainingMs(), 2 * 200)
+        s:seek(6)
+        T.eq(s:chapterRemainingMs(), 2 * 200)
+    end,
 }

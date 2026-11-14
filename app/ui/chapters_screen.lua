@@ -55,7 +55,7 @@ function M:draw()
                 love.graphics.circle("fill", x + 7, y + h / 2, 5)
             end
             draw.text(f, ch.title, tx, y + (h - f:getHeight()) / 2, w - pw - 36, "left",
-                selected and t.foreground or (i == self.current and t.accent or t.subtle))
+                selected and t.foreground or (i == self.current and t.accent or t.muted))
         end)
     draw.hints({ { "A", "ir" }, { "ud", "escolher" }, { "L1/R1", "página" }, { "B", "voltar" } }, t)
 end

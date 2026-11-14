@@ -81,7 +81,7 @@ function M:draw()
         draw.print(small, right, x + w - rw, y + (h - small:getHeight()) / 2,
             it.progress and t.subtle or t.muted)
         local title = it.title
-        local color = selected and t.foreground or t.subtle
+        local color = selected and t.foreground or t.muted
         if row.continue then
             local label = "Continuar: "
             local lw = draw.print(f, label, x, ty, t.accent)

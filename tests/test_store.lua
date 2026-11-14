@@ -42,7 +42,7 @@ return {
         T.eq(cfg.wpm, 300)
         T.eq(cfg.anchor, 35)
         T.eq(cfg.focusHighlight, true)
-        T.eq(cfg.theme, "escuro")
+        T.eq(cfg.theme, "grafite")
         T.eq(cfg.lastBook, nil)
         cfg.wpm, cfg.focusHighlight, cfg.lastBook = 450, false, "Meu = livro\nnovo.epub"
         T.ok(s:saveConfig(cfg))
@@ -159,5 +159,17 @@ return {
         end
         local outside = library.itemFor(dir .. "/fora.txt", books, s)
         T.eq(outside.rel, dir .. "/fora.txt")
+    end,
+    ["padrões de leitura confortável, como o Nano"] = function()
+        local d = store.DEFAULT_CONFIG
+        T.eq(d.theme, "grafite")
+        T.eq(d.font, "literata")
+        T.eq(d.pauseMode, "frase")
+        T.eq(d.phantomWords, true)
+        T.eq(d.footer, "porcentagem")
+        T.eq(d.showChapter, "pausado")
+        T.eq(d.showProgress, "pausado")
+        T.eq(d.showStatus, "sempre")
+        T.eq(d.guides, "discretas")
     end,
 }

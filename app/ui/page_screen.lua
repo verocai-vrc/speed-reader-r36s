@@ -4,7 +4,7 @@ local draw = require("draw")
 local M = {}
 M.__index = M
 M.FONT_SIZE = 24
-M.TOP, M.BOTTOM = 60, 404
+M.TOP, M.BOTTOM = 68, 410
 M.WINDOW = 1500 -- palavras desenhadas no máximo de um parágrafo enorme
 
 function M.new(reader)
@@ -46,7 +46,7 @@ function M:show(p)
     end
     if #line > 0 then lines[#lines + 1] = line end
     self.lines, self.font = lines, font
-    self.lineH = math.floor(font:getHeight() * 1.35)
+    self.lineH = math.floor(font:getHeight() * 1.5)
     self.visible = math.floor((M.BOTTOM - M.TOP) / self.lineH)
     self.top = 1
     if hlLine then self.top = math.max(1, hlLine - math.floor(self.visible / 3)) end

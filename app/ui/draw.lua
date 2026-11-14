@@ -10,7 +10,7 @@ M.FONTS = {
     andika = { label = "Andika", file = "fonts/andika/Andika-Regular.ttf" },
     opendyslexic = { label = "OpenDyslexic", file = "fonts/opendyslexic/OpenDyslexic-Regular.ttf" },
 }
-M.FONT_ORDER = { "atkinson", "literata", "opendyslexic" }
+M.FONT_ORDER = { "literata", "atkinson", "andika", "opendyslexic" }
 local CJK_FILE = "fonts/noto-serif-japanese/NotoSerifJP-Regular.otf"
 
 local fonts, cjkFonts = {}, {}
@@ -109,38 +109,37 @@ function M.progressBar(x, y, w, h, frac, theme)
     love.graphics.rectangle("fill", x, y, fw, h, h / 2, h / 2)
 end
 
--- Selo de botão ("A", "L1", "Start", ou os ícones "ud", "lr") e devolve a largura usada.
+-- Selo de botão ("A", "L1", "Start", ou os ícones "ud", "lr") discreto; devolve a largura usada.
 function M.badge(label, x, y, theme)
-    local f = M.ui(15)
+    local f = M.ui(14)
     if label == "ud" or label == "lr" then
-        M.color(theme.subtle)
-        love.graphics.setLineWidth(2)
-        love.graphics.rectangle("line", x, y, 30, 22, 5, 5)
+        M.color(theme.surfaceActive)
+        love.graphics.rectangle("fill", x, y, 30, 22, 6, 6)
         if label == "ud" then
-            M.triangle(x + 15, y + 6, 8, "up", theme.subtle)
-            M.triangle(x + 15, y + 16, 8, "down", theme.subtle)
+            M.triangle(x + 15, y + 6, 8, "up", theme.muted)
+            M.triangle(x + 15, y + 16, 8, "down", theme.muted)
         else
-            M.triangle(x + 9, y + 11, 8, "left", theme.subtle)
-            M.triangle(x + 21, y + 11, 8, "right", theme.subtle)
+            M.triangle(x + 9, y + 11, 8, "left", theme.muted)
+            M.triangle(x + 21, y + 11, 8, "right", theme.muted)
         end
         return 30
     end
     local w = math.max(22, f:getWidth(label) + 12)
-    M.color(theme.subtle)
-    love.graphics.rectangle("fill", x, y, w, 22, 5, 5)
-    M.print(f, label, x + (w - f:getWidth(label)) / 2, y + (22 - f:getHeight()) / 2, theme.background)
+    M.color(theme.surfaceActive)
+    love.graphics.rectangle("fill", x, y, w, 22, 6, 6)
+    M.print(f, label, x + (w - f:getWidth(label)) / 2, y + (22 - f:getHeight()) / 2, theme.muted)
     return w
 end
 
 -- Barra de dicas no rodapé: { {"A", "ler"}, {"B", "voltar"} }.
 function M.hints(list, theme, y)
     y = y or (M.H - 34)
-    local f = M.ui(17)
+    local f = M.ui(16)
     local x = M.MARGIN
     for _, h in ipairs(list) do
         local bw = M.badge(h[1], x, y, theme)
-        M.print(f, h[2], x + bw + 6, y + (22 - f:getHeight()) / 2, theme.subtle)
-        x = x + bw + 6 + f:getWidth(h[2]) + 18
+        M.print(f, h[2], x + bw + 7, y + (22 - f:getHeight()) / 2, theme.subtle)
+        x = x + bw + 7 + f:getWidth(h[2]) + 20
     end
 end
 

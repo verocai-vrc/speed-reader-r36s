@@ -44,10 +44,27 @@ function S:play(now)
     end
     self.endReached = false
     self.isPlaying = true
+    self.pendingPause = false
     self.last = now
 end
 
-function S:pause() self.isPlaying = false end
+function S:pause()
+    self.isPlaying = false
+    self.pendingPause = false
+end
+
+function S:pausePending() return self.pendingPause == true end
+
+-- Pausa pedida pelo leitor. "frase" (padrão do Nano) termina a frase antes de parar; um segundo
+-- pedido, ou o modo "imediata", para na hora.
+function S:requestPause(now, mode)
+    if not self.isPlaying then return end
+    if mode == "imediata" or self.pendingPause then
+        self:pause(now)
+    else
+        self.pendingPause = true
+    end
+end
 
 function S:toggle(now)
     if self.isPlaying then self:pause(now) else self:play(now) end
@@ -67,6 +84,10 @@ function S:update(now)
         if self.i >= self.n then
             self.isPlaying = false
             self.endReached = true
+            return changed
+        end
+        if self.pendingPause and self.book:endsSentence(self.i) then
+            self:pause(now)
             return changed
         end
         self.i = self.i + 1
@@ -130,6 +151,15 @@ end
 
 function S:remainingMs()
     return (self.n - self.i) * math.floor(60000 / self.cfg.wpm)
+end
+
+-- Tempo das palavras que faltam até o fim do capítulo atual (ou do livro, no último).
+function S:chapterRemainingMs()
+    local chapters = self.book.chapters
+    local c = self.book:chapterOf(self.i)
+    local nextChapter = chapters[(c or 0) + 1]
+    local last = nextChapter and (nextChapter.first - 1) or self.n
+    return math.max(0, last - self.i) * math.floor(60000 / self.cfg.wpm)
 end
 
 function S:shouldSave(now)

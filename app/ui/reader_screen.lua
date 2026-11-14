@@ -12,6 +12,7 @@ M.MIN_FONT = 16
 M.WORD_CENTER_Y = 228
 M.BATTERY_FILE = "/sys/class/power_supply/battery/capacity"
 M.BATTERY_EVERY_MS = 30000
+M.WPM_FEEDBACK_MS = 1500
 
 function M.new(item, book)
     return setmetatable({ item = item, book = book }, M)
@@ -54,10 +55,12 @@ function M:update(now)
 end
 
 function M:button(name, rep, now)
-    local s = self.session
-    if name == "a" then s:toggle(now)
-    elseif name == "up" then s:adjustWpm(1)
-    elseif name == "down" then s:adjustWpm(-1)
+    local s, cfg = self.session, self.ctx.cfg
+    if name == "a" then
+        if s:playing() then s:requestPause(now, cfg.pauseMode) else s:play(now) end
+    elseif name == "up" or name == "down" then
+        s:adjustWpm(name == "up" and 1 or -1)
+        self.wpmUntil = now + M.WPM_FEEDBACK_MS
     elseif name == "left" then s:sentence(-1)
     elseif name == "right" then s:sentence(1)
     elseif name == "l1" then s:paragraph(-1)
@@ -123,91 +126,139 @@ local function remaining(ms)
 end
 M.remaining = remaining
 
-function M:drawTop(t, now)
-    local f = draw.ui(18)
-    local right = draw.W - draw.MARGIN
-    local clock = os.date("%H:%M")
-    right = right - f:getWidth(clock)
-    draw.print(f, clock, right, 12, t.subtle)
-    local pct = self:battery(now)
-    if pct then
-        right = right - 12 - 34
-        draw.battery(right, 15, pct, t)
-    end
-    local title = self.book.title ~= "" and self.book.title or self.item.title
-    local c = self.book:chapterOf(self.session:index())
-    if c then title = title .. " · " .. self.book.chapters[c].title end
-    draw.text(f, title, draw.MARGIN, 12, right - draw.MARGIN - 16, "left", t.subtle)
+-- "sempre", "pausado" (só com a leitura parada) ou "nunca".
+function M.visible(setting, playing)
+    if setting == "sempre" then return true end
+    if setting == "nunca" then return false end
+    return not playing
 end
 
-function M:drawBottom(t)
+function M.footerText(cfg, s)
+    if cfg.footer == "capitulo" then
+        local ms = s:chapterRemainingMs()
+        return ms < 60000 and "fim do capítulo" or (remaining(ms):gsub("^faltam ", "") .. " no capítulo")
+    elseif cfg.footer == "livro" then
+        return remaining(s:remainingMs())
+    end
+    return math.floor(s:progress() * 100) .. "%"
+end
+
+function M:drawTop(t, now, playing)
+    local cfg = self.ctx.cfg
+    local f = draw.ui(16)
+    local right = draw.W - draw.MARGIN
+    if M.visible(cfg.showStatus, playing) then
+        local clock = os.date("%H:%M")
+        right = right - f:getWidth(clock)
+        draw.print(f, clock, right, 14, t.subtle)
+        local pct = self:battery(now)
+        if pct then
+            right = right - 12 - 34
+            draw.battery(right, 16, pct, t)
+        end
+    end
+    if M.visible(cfg.showChapter, playing) then
+        local title = self.book.title ~= "" and self.book.title or self.item.title
+        local c = self.book:chapterOf(self.session:index())
+        if c then title = title .. " · " .. self.book.chapters[c].title end
+        draw.text(f, title, draw.MARGIN, 14, right - draw.MARGIN - 16, "left", t.subtle)
+    end
+end
+
+function M:drawBottom(t, playing)
     local s, cfg = self.session, self.ctx.cfg
-    local f = draw.ui(18)
-    local y = draw.H - 34
-    local left = cfg.wpm .. " ppm"
-    local right = remaining(s:remainingMs())
-    draw.print(f, left, draw.MARGIN, y, t.subtle)
-    local rw = f:getWidth(right)
-    draw.print(f, right, draw.W - draw.MARGIN - rw, y, t.subtle)
-    local bx = draw.MARGIN + f:getWidth("1000 ppm") + 16
-    local bw = draw.W - draw.MARGIN - f:getWidth("faltam 00h00") - 16 - bx
-    draw.progressBar(bx, y + f:getHeight() / 2 - 3, bw, 6, s:progress(), t)
+    local f = draw.ui(16)
+    local y = draw.H - 32
+    local textW = 0
+    if M.visible(cfg.showProgress, playing) then
+        local text = M.footerText(cfg, s)
+        textW = f:getWidth(text)
+        draw.print(f, text, draw.W - draw.MARGIN - textW, y, t.subtle)
+        local bx = draw.MARGIN + (playing and 0 or (f:getWidth("1000 ppm") + 16))
+        local bw = draw.W - draw.MARGIN - textW - 16 - bx
+        draw.progressBar(bx, y + f:getHeight() / 2 - 1, bw, 3, s:progress(), t)
+    end
+    if not playing then draw.print(f, cfg.wpm .. " ppm", draw.MARGIN, y, t.subtle) end
+end
+
+-- Palavras do mesmo parágrafo antes/depois da atual que cabem entre `limit` e a palavra.
+function M:phantoms(font, x, w)
+    local s, book = self.session, self.book
+    local i = s:index()
+    local first, last = book:paragraphRange(book:paragraphOf(i))
+    local space = font:getWidth(" ")
+    local before, k, avail = {}, i - 1, x - space - draw.MARGIN
+    while k >= first do
+        local ww = font:getWidth(book.words[k])
+        if ww > avail then break end
+        table.insert(before, 1, book.words[k])
+        avail = avail - ww - space
+        k = k - 1
+    end
+    local after = {}
+    k, avail = i + 1, draw.W - draw.MARGIN - (x + w + space)
+    while k <= last do
+        local ww = font:getWidth(book.words[k])
+        if ww > avail then break end
+        after[#after + 1] = book.words[k]
+        avail = avail - ww - space
+        k = k + 1
+    end
+    return table.concat(before, " "), table.concat(after, " "), space
 end
 
 function M:draw()
     local t, cfg, s = self.ctx.theme(), self.ctx.cfg, self.session
     local now = self.ctx.now()
+    local playing = s:playing()
     love.graphics.clear(t.background)
-    self:drawTop(t, now)
+    self:drawTop(t, now, playing)
 
     local word = s:word()
     local font = M.wordFont(cfg, word)
     local anchorX = math.floor(draw.W * cfg.anchor / 100 + 0.5)
     local fh = font:getHeight()
-    local wordY = M.WORD_CENTER_Y - fh / 2
-    -- guias: linhas horizontais com um entalhe na âncora
-    local half = math.max(fh / 2 + 14, 46)
-    local gTop, gBottom = M.WORD_CENTER_Y - half, M.WORD_CENTER_Y + half
+    local cy = M.WORD_CENTER_Y
+    local wordY = math.floor(cy - fh / 2 + 0.5)
+    local half = math.max(fh / 2 + 10, 40)
     love.graphics.setLineWidth(2)
-    draw.color(t.guide)
-    love.graphics.line(draw.MARGIN, gTop, draw.W - draw.MARGIN, gTop)
-    love.graphics.line(draw.MARGIN, gBottom, draw.W - draw.MARGIN, gBottom)
-    draw.color(t.guideFocus)
-    love.graphics.line(anchorX, gTop, anchorX, gTop + 14)
-    love.graphics.line(anchorX, gBottom - 14, anchorX, gBottom)
+    if cfg.guides == "linhas" then
+        draw.color(t.guide)
+        love.graphics.line(draw.MARGIN, cy - half, draw.W - draw.MARGIN, cy - half)
+        love.graphics.line(draw.MARGIN, cy + half, draw.W - draw.MARGIN, cy + half)
+    end
+    if cfg.guides ~= "nenhuma" then
+        draw.color(cfg.guides == "linhas" and t.guideFocus or t.guide)
+        love.graphics.line(anchorX, cy - half, anchorX, cy - half + 12)
+        love.graphics.line(anchorX, cy + half - 12, anchorX, cy + half)
+    end
 
     if word ~= "" then
         local pre, fch, post, x = M.layoutWord(font, word, anchorX)
+        if not playing and cfg.phantomWords then
+            local before, after, space = self:phantoms(font, x, font:getWidth(word))
+            love.graphics.setFont(font)
+            draw.color(t.phantom)
+            if before ~= "" then love.graphics.print(before, x - space - font:getWidth(before), wordY) end
+            if after ~= "" then love.graphics.print(after, x + font:getWidth(word) + space, wordY) end
+        end
         local fg, focus = t.foreground, cfg.focusHighlight and t.accent or t.foreground
         love.graphics.setColor(1, 1, 1, 1)
         love.graphics.setFont(font)
-        love.graphics.print({ fg, pre, focus, fch, fg, post }, x, math.floor(wordY + 0.5))
+        love.graphics.print({ fg, pre, focus, fch, fg, post }, x, wordY)
     end
 
-    if not s:playing() then self:drawPaused(t, gTop, gBottom) end
-    self:drawBottom(t)
-end
+    local note
+    if s:atEnd() then note = "Fim do livro · A recomeça"
+    elseif s:pausePending() then note = "pausa no fim da frase"
+    elseif playing and self.wpmUntil and now < self.wpmUntil then note = cfg.wpm .. " ppm" end
+    if note then draw.text(draw.ui(18), note, draw.MARGIN, cy + half + 22, draw.W - 2 * draw.MARGIN, "center", t.muted) end
 
-function M:drawPaused(t, gTop, gBottom)
-    local s, words = self.session, self.book.words
-    local f = draw.font(self.ctx.cfg.font, 22)
-    local y = gBottom + 18
-    local anchorX = math.floor(draw.W * self.ctx.cfg.anchor / 100 + 0.5)
-    local prev, nxt = words[s:index() - 1], words[s:index() + 1]
-    if prev then draw.text(f, prev, draw.MARGIN, y, anchorX - draw.MARGIN - 24, "right", t.phantom) end
-    if nxt then draw.text(f, nxt, anchorX + 24, y, draw.W - draw.MARGIN - anchorX - 24, "left", t.phantom) end
-
-    -- indicador de pausa: triângulo desenhado + "A para ler" (ou recomeçar no fim)
-    local hf = draw.ui(20)
-    local label = s:atEnd() and "Fim do livro · A recomeça" or "A para ler"
-    local w = 22 + 10 + hf:getWidth(label)
-    local x = (draw.W - w) / 2
-    local cy = gTop - 34
-    draw.triangle(x + 11, cy, 20, "right", t.accent)
-    draw.print(hf, label, x + 32, cy - hf:getHeight() / 2, t.subtle)
-
-    draw.hints({ { "X", "página" }, { "Y", "capítulos" }, { "lr", "frase" }, { "Start", "ajustes" }, { "B", M.backLabel(self.ctx) } },
-        t, draw.H - 74)
+    if not playing then
+        draw.hints({ { "A", "ler" }, { "X", "página" }, { "Y", "capítulos" }, { "Start", "ajustes" },
+            { "B", M.backLabel(self.ctx) } }, t, draw.H - 70)
+    end
+    self:drawBottom(t, playing)
 end
 
 return M

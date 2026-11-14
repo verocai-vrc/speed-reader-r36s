@@ -7,7 +7,7 @@ local registro = require("registro")
 local M = {}
 M.__index = M
 M.PREVIEW_WORD = "inexplicável"
-M.ROW_H, M.Y0 = 29, 158
+M.ROW_H, M.Y0 = 30, 160
 
 local function cycle(list, value, dir)
     local idx = 1
@@ -27,26 +27,58 @@ local function delayRow(label, key)
     }
 end
 
+-- Linha de escolha entre opções fixas: { {valor, "Rótulo"}, ... }.
+local function choiceRow(label, key, options)
+    local values = {}
+    for i, o in ipairs(options) do values[i] = o[1] end
+    return {
+        label = label,
+        value = function(cfg)
+            for _, o in ipairs(options) do if o[1] == cfg[key] then return o[2] end end
+            return options[1][2]
+        end,
+        change = function(cfg, dir) cfg[key] = cycle(values, cfg[key], dir) end,
+    }
+end
+
+local VISIBILITY = { { "pausado", "Só pausado" }, { "sempre", "Sempre" }, { "nunca", "Nunca" } }
+
 M.ROWS = {
     { label = "Tamanho da fonte", value = function(cfg) return tostring(cfg.fontSize) end,
         change = function(cfg, dir) cfg.fontSize = step(cfg.fontSize, dir, 8, 40, 88) end },
-    { label = "Fonte", value = function(cfg) return (draw.FONTS[cfg.font] or draw.FONTS.atkinson).label end,
+    { label = "Fonte", value = function(cfg) return (draw.FONTS[cfg.font] or draw.FONTS.literata).label end,
         change = function(cfg, dir) cfg.font = cycle(draw.FONT_ORDER, cfg.font, dir) end },
-    { label = "Tema", value = function(cfg) return theme.labels[cfg.theme] or theme.labels.escuro end,
+    { label = "Tema", value = function(cfg) return theme.labels[cfg.theme] or theme.labels.grafite end,
         change = function(cfg, dir) cfg.theme = cycle(theme.order, cfg.theme, dir) end },
+    { label = "Destacar letra de foco", value = function(cfg) return cfg.focusHighlight and "Sim" or "Não" end,
+        change = function(cfg) cfg.focusHighlight = not cfg.focusHighlight end },
+    { label = "Posição da letra de foco", value = function(cfg) return cfg.anchor .. "%" end,
+        change = function(cfg, dir) cfg.anchor = step(cfg.anchor, dir, 1, 25, 50) end },
+    choiceRow("Guias", "guides", { { "discretas", "Discretas" }, { "linhas", "Linhas" }, { "nenhuma", "Nenhuma" } }),
+    { label = "Palavras vizinhas na pausa", value = function(cfg) return cfg.phantomWords and "Sim" or "Não" end,
+        change = function(cfg) cfg.phantomWords = not cfg.phantomWords end },
+    choiceRow("Botão A pausa", "pauseMode", { { "frase", "No fim da frase" }, { "imediata", "Na hora" } }),
+    choiceRow("Rodapé", "footer", { { "porcentagem", "Porcentagem" }, { "capitulo", "Tempo do capítulo" },
+        { "livro", "Tempo do livro" } }),
+    choiceRow("Mostrar capítulo", "showChapter", VISIBILITY),
+    choiceRow("Mostrar progresso", "showProgress", VISIBILITY),
+    choiceRow("Mostrar bateria e hora", "showStatus", VISIBILITY),
     delayRow("Pausa na pontuação", "punctuationDelayMs"),
     delayRow("Palavras longas", "longWordDelayMs"),
     delayRow("Palavras complexas", "complexWordDelayMs"),
-    { label = "Posição da letra de foco", value = function(cfg) return cfg.anchor .. "%" end,
-        change = function(cfg, dir) cfg.anchor = step(cfg.anchor, dir, 1, 25, 50) end },
-    { label = "Destacar letra de foco", value = function(cfg) return cfg.focusHighlight and "Sim" or "Não" end,
-        change = function(cfg) cfg.focusHighlight = not cfg.focusHighlight end },
     { label = "Remover sistema Livros", action = "remover" },
 }
 
 function M.new()
-    return setmetatable({ selected = 1 }, M)
+    return setmetatable({ selected = 1, top = 1 }, M)
 end
+
+function M:move(delta)
+    self.selected = math.max(1, math.min(#M.ROWS, self.selected + delta))
+    self.top = draw.scrollTop(self.selected, self.top, self:visibleRows(), #M.ROWS)
+end
+
+function M:visibleRows() return math.floor((draw.H - 44 - M.Y0) / M.ROW_H) end
 
 function M:leave()
     self.ctx.store:saveConfig(self.ctx.cfg)
@@ -54,8 +86,10 @@ end
 
 function M:button(name)
     local row = M.ROWS[self.selected]
-    if name == "up" then self.selected = math.max(1, self.selected - 1)
-    elseif name == "down" then self.selected = math.min(#M.ROWS, self.selected + 1)
+    if name == "up" then self:move(-1)
+    elseif name == "down" then self:move(1)
+    elseif name == "l1" then self:move(-self:visibleRows())
+    elseif name == "r1" then self:move(self:visibleRows())
     elseif (name == "left" or name == "right") and row.change then
         row.change(self.ctx.cfg, name == "left" and -1 or 1)
     elseif name == "a" and row.change and not row.action then
@@ -105,20 +139,20 @@ end
 function M:draw()
     local t = self.ctx.theme()
     love.graphics.clear(t.background)
-    draw.header("Ajustes", t)
+    draw.header("Ajustes", t, self.selected .. "/" .. #M.ROWS)
     self:drawPreview(t)
     local f = draw.ui(18)
-    draw.list(M.ROWS, self.selected, 1, M.Y0, M.ROW_H, #M.ROWS, t, function(row, x, y, w, h, selected)
+    draw.list(M.ROWS, self.selected, self.top, M.Y0, M.ROW_H, self:visibleRows(), t, function(row, x, y, w, h, selected)
         local ty = y + (h - f:getHeight()) / 2
         if row.action then
             draw.text(f, row.label, x, ty, w, "left", selected and t.accent or t.subtle)
             return
         end
-        draw.print(f, row.label, x, ty, selected and t.foreground or t.subtle)
+        draw.print(f, row.label, x, ty, selected and t.foreground or t.muted)
         local value = row.value(self.ctx.cfg)
         local vw = f:getWidth(value)
         local vx = x + w - vw - (selected and 18 or 0)
-        draw.print(f, value, vx, ty, selected and t.foreground or t.subtle)
+        draw.print(f, value, vx, ty, selected and t.foreground or t.muted)
         if selected then
             draw.triangle(vx - 12, y + h / 2, 10, "left", t.accent)
             draw.triangle(x + w - 6, y + h / 2, 10, "right", t.accent)
