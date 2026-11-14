@@ -262,7 +262,10 @@ function M.parse(archive, name, onProgress)
     for i, item in ipairs(spine) do
         local data = readText(archive, item.path)
         if data then
-            local blocks = xhtml.blocks(data)
+            -- metade do tempo do documento é a leitura do HTML, metade a montagem das palavras
+            local blocks = xhtml.blocks(data, onProgress and function(f)
+                onProgress((i - 1 + 0.5 * f) / #spine)
+            end)
             local entries = tocByPath[lower(item.path)] or {}
             -- índice do bloco em que cada entrada começa: âncora, ou o primeiro bloco
             local startsAt = {}
@@ -294,7 +297,7 @@ function M.parse(archive, name, onProgress)
                 end
             end
             for k, block in ipairs(blocks) do
-                if onProgress and k % M.PROGRESS_BLOCKS == 0 then onProgress((i - 1 + k / #blocks) / #spine) end
+                if onProgress and k % M.PROGRESS_BLOCKS == 0 then onProgress((i - 1 + 0.5 + 0.5 * k / #blocks) / #spine) end
                 if k == 1 and docTitle then b:chapter(docTitle) end
                 for _, t in ipairs(startsAt[k] or {}) do b:chapter(t) end
                 if #toc == 0 and block.heading and block.heading <= 2 then b:chapter(translatePage(block.text)) end

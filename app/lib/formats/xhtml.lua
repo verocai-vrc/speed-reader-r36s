@@ -27,8 +27,11 @@ function M.plainText(fragment)
     return normalize.text(normalize.decodeEntities(text))
 end
 
+M.PROGRESS_BLOCKS = 500
+
 -- Lista de blocos {text=string, heading=1..6|nil, anchors={id,...}|nil}.
-function M.blocks(s)
+-- onProgress(fração do texto já lida) é chamado a cada PROGRESS_BLOCKS blocos (documentos enormes).
+function M.blocks(s, onProgress)
     local blocks = {}
     local parts, np = {}, 0
     local heading = nil
@@ -43,6 +46,7 @@ function M.blocks(s)
             if text ~= "" then
                 blocks[#blocks + 1] = { text = text, heading = heading, anchors = anchors }
                 anchors = nil
+                if onProgress and #blocks % M.PROGRESS_BLOCKS == 0 then onProgress(pos / (len + 1)) end
             end
         end
     end

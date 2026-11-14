@@ -164,4 +164,15 @@ return {
         for k = 2, #calls do T.ok(calls[k] >= calls[k - 1], "progresso voltou") end
         T.eq(calls[#calls], 1)
     end,
+    ["xhtml.blocks avisa o progresso num documento grande"] = function()
+        local paras = {}
+        for i = 1, 3000 do paras[i] = "<p>Parágrafo " .. i .. ".</p>" end
+        local html = "<html><body>" .. table.concat(paras) .. "</body></html>"
+        local calls = {}
+        local blocks = xhtml.blocks(html, function(f) calls[#calls + 1] = f end)
+        T.eq(#blocks, 3000)
+        T.ok(#calls >= 4, "poucos avisos: " .. #calls)
+        for k = 2, #calls do T.ok(calls[k] > calls[k - 1], "progresso não avançou") end
+        T.ok(calls[#calls] < 1)
+    end,
 }
