@@ -4,6 +4,7 @@ local xhtml = require("formats.xhtml")
 local normalize = require("normalize")
 local utf8util = require("utf8util")
 local bookbuilder = require("bookbuilder")
+local imagesize = require("imagesize")
 
 local M = {}
 M.DRM_MESSAGE = "Este livro tem DRM e não pode ser aberto."
@@ -205,6 +206,135 @@ local function translatePage(title)
     return n and ("Página " .. n) or title
 end
 
+M.MIN_IMAGE_SIDE = 200
+M.SCAN_DOC_RATIO = 0.8
+
+-- Documentos cujas imagens são fotos de página: se ≥ 80% dos documentos têm exatamente uma imagem e
+-- texto, as imagens desses documentos. stats[k] = { images = n, hasText = bool }.
+function M.scanImageDocs(stats)
+    local set, count = {}, 0
+    for k, st in ipairs(stats) do
+        if st.images == 1 and st.hasText then
+            set[k] = true
+            count = count + 1
+        end
+    end
+    if #stats == 0 or count / #stats < M.SCAN_DOC_RATIO then return {} end
+    return set
+end
+
+local function imageMarksOf(block)
+    local list = {}
+    for _, part in ipairs(block.parts or {}) do
+        if type(part) == "table" and part.mark == "image" then list[#list + 1] = part end
+    end
+    return list
+end
+
+-- Liga cada imagem às legendas vizinhas no mesmo grupo (depois dela; senão, antes) e devolve o conjunto
+-- dos blocos de legenda usados, que saem do fluxo de palavras.
+local function attachCaptions(blocks)
+    local used = {}
+    local function collect(from, step, group)
+        local found = {}
+        local j = from
+        while blocks[j] and blocks[j].caption and blocks[j].group == group and not used[j]
+            and #imageMarksOf(blocks[j]) == 0 do
+            found[#found + 1] = j
+            j = j + step
+        end
+        return found
+    end
+    for k, block in ipairs(blocks) do
+        local marks = imageMarksOf(block)
+        if #marks > 0 then
+            local idx = collect(k + 1, 1, block.group)
+            if #idx == 0 then idx = collect(k - 1, -1, block.group) end
+            table.sort(idx)
+            local caption, credit = {}, {}
+            for _, j in ipairs(idx) do
+                used[j] = true
+                local list = blocks[j].caption == "credit" and credit or caption
+                list[#list + 1] = blocks[j].text
+            end
+            local m = marks[#marks]
+            m.caption = table.concat(caption, " ")
+            m.credit = table.concat(credit, " ")
+        end
+    end
+    return used
+end
+
+-- "Image", "Imagem 3", "capa.jpg", "ROSTO00011o": textos alternativos que não servem de legenda.
+function M.usefulAlt(alt)
+    if not alt or alt == "" then return false end
+    local l = normalize.lower(alt)
+    if l:match("^image%s*%d*$") or l:match("^imagem%s*%d*$") then return false end
+    if l:match("%.%a%a%a%a?$") then return false end
+    if not l:find("%s") and l:find("%d") then return false end -- identificador de arquivo
+    return true
+end
+local usefulAlt = M.usefulAlt
+
+-- Capa: <meta name="cover">, item cover-image e documentos de <guide> type="cover".
+local function coverInfo(opf, byId, opfDir)
+    local paths, docs = {}, {}
+    for _, tag in ipairs(tagsOf(opf, "meta")) do
+        if lower(xhtml.attr(tag, "name") or "") == "cover" then
+            local item = byId[xhtml.attr(tag, "content") or ""]
+            if item then paths[lower(item.path)] = true end
+        end
+    end
+    for _, item in pairs(byId) do
+        if item.properties and (" " .. item.properties .. " "):find("%scover%-image%s") then
+            paths[lower(item.path)] = true
+        end
+    end
+    for _, tag in ipairs(tagsOf(opf, "reference")) do
+        if lower(xhtml.attr(tag, "type") or "") == "cover" then
+            local href = xhtml.attr(tag, "href")
+            if href then docs[lower(resolve(opfDir, (splitHref(href))))] = true end
+        end
+    end
+    return paths, docs
+end
+
+-- Escolhe as imagens que param a leitura (spec 8.3) entre as marcas de imagem do livro.
+local function chooseImages(book, archive, docs, stats, cover, scanned)
+    local scanDocs = M.scanImageDocs(stats)
+    local frontDocs = {} -- documentos do começo só com imagens (capa, folha de rosto ilustrada)
+    for k, st in ipairs(stats) do
+        if st.hasText then break end
+        if st.images > 0 then frontDocs[k] = true end
+    end
+    local uses = {}
+    for _, im in ipairs(book.images) do uses[im.path] = (uses[im.path] or 0) + 1 end
+    local chosen = {}
+    for _, im in ipairs(book.images) do
+        local d = im.doc
+        local keep = true
+        if cover.paths[lower(im.path)] or cover.docs[lower(docs[d] or "")] or frontDocs[d] then keep = false end
+        if keep and (scanDocs[d] or (scanned and scanned[d])) then keep = false end
+        if keep and uses[im.path] > 1 then keep = false end
+        local caption, credit = im.caption or "", im.credit or ""
+        if keep and not archive:has(im.path) then keep = caption ~= "" or credit ~= "" end
+        if keep and not im.figure and caption == "" and credit == "" then
+            local w, h = im.width, im.height
+            if not (w and h) then
+                local head = archive:readHead(im.path, imagesize.HEAD_BYTES)
+                w, h = imagesize.of(head)
+            end
+            keep = w ~= nil and h ~= nil and math.min(w, h) >= M.MIN_IMAGE_SIDE
+        end
+        if keep then
+            if caption == "" and usefulAlt(im.alt) then caption = im.alt end
+            chosen[#chosen + 1] = { at = im.at, path = im.path, caption = caption, credit = credit }
+        end
+    end
+    book.images = chosen
+    book:numberImages()
+end
+
 function M.parse(archive, name, onProgress)
     if hasDrm(archive) then return nil, M.DRM_MESSAGE end
     local container = archive:read("META-INF/container.xml")
@@ -258,14 +388,30 @@ function M.parse(archive, name, onProgress)
         table.insert(tocByPath[key], e)
     end
 
+    local cover = {}
+    cover.paths, cover.docs = coverInfo(opf, byId, opfDir)
+    local docs, stats = {}, {}
+
     local b = bookbuilder.new()
     for i, item in ipairs(spine) do
+        docs[i] = item.path
+        stats[i] = { images = 0, hasText = false }
         local data = readText(archive, item.path)
         if data then
             -- metade do tempo do documento é a leitura do HTML, metade a montagem das palavras
             local blocks = xhtml.blocks(data, onProgress and function(f)
                 onProgress((i - 1 + 0.5 * f) / #spine)
             end)
+            local docDir = dirOf(item.path)
+            local captionsUsed = attachCaptions(blocks)
+            for k, block in ipairs(blocks) do
+                for _, m in ipairs(imageMarksOf(block)) do
+                    m.doc = i
+                    m.path = resolve(docDir, (splitHref(m.src)))
+                    stats[i].images = stats[i].images + 1
+                end
+                if block.text ~= "" and not captionsUsed[k] then stats[i].hasText = true end
+            end
             local entries = tocByPath[lower(item.path)] or {}
             -- índice do bloco em que cada entrada começa: âncora, ou o primeiro bloco
             local startsAt = {}
@@ -301,7 +447,9 @@ function M.parse(archive, name, onProgress)
                 if k == 1 and docTitle then b:chapter(docTitle) end
                 for _, t in ipairs(startsAt[k] or {}) do b:chapter(t) end
                 if #toc == 0 and block.heading and block.heading <= 2 then b:chapter(translatePage(block.text)) end
-                b:paragraph(block.text)
+                if not captionsUsed[k] then
+                    if block.parts then b:paragraphParts(block.parts) else b:paragraph(block.text) end
+                end
             end
             if #blocks == 0 then
                 for _, t in ipairs(startsAt[1] or {}) do b:chapter(t) end
@@ -309,7 +457,9 @@ function M.parse(archive, name, onProgress)
         end
         if onProgress then onProgress(i / #spine) end
     end
-    return b:build({ title = title, author = author })
+    local book = b:build({ title = title, author = author })
+    chooseImages(book, archive, docs, stats, cover, nil)
+    return book
 end
 
 return M

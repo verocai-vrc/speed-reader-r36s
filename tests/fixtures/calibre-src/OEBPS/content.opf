@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>História de Teste</dc:title>
+    <dc:creator>Autor Teste</dc:creator>
+    <dc:identifier id="id">calibre-teste</dc:identifier>
+    <meta name="cover" content="capa-img"/>
+  </metadata>
+  <manifest>
+    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+    <item id="capa" href="Text/capa.xhtml" media-type="application/xhtml+xml"/>
+    <item id="texto" href="Text/texto.xhtml" media-type="application/xhtml+xml"/>
+    <item id="fotos" href="Text/fotos.xhtml" media-type="application/xhtml+xml"/>
+    <item id="notas" href="Text/notas.xhtml" media-type="application/xhtml+xml"/>
+    <item id="capa-img" href="Images/capa.png" media-type="image/png"/>
+    <item id="orn-img" href="Images/orn.png" media-type="image/png"/>
+    <item id="mini-img" href="Images/mini.png" media-type="image/png"/>
+    <item id="mapa-img" href="Images/mapa.png" media-type="image/png"/>
+    <item id="figura-img" href="Images/figura.png" media-type="image/png"/>
+    <item id="foto1-img" href="Images/foto1.png" media-type="image/png"/>
+    <item id="foto2-img" href="Images/foto2.png" media-type="image/png"/>
+  </manifest>
+  <spine toc="ncx">
+    <itemref idref="capa"/><itemref idref="texto"/><itemref idref="fotos"/><itemref idref="notas"/>
+  </spine>
+</package>

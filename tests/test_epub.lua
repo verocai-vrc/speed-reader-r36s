@@ -88,6 +88,40 @@ return {
         T.eq(xhtml.blocks([[<p class="legenda-foto">Foto.</p>]])[1].caption, "caption")
         T.eq(xhtml.blocks([[<p class="credito">Agência</p>]])[1].caption, "credit")
     end,
+    ["imagens: conteúdo para, capa, ornamento repetido e miniatura não"] = function()
+        local book = assert(parse("tests/fixtures/calibre.epub"))
+        local names = {}
+        for _, im in ipairs(book.images) do names[#names + 1] = im.path:match("[^/]+$") end
+        T.eq(table.concat(names, "|"), "mapa.png|figura.png|foto1.png|foto2.png")
+        T.eq(book.images[1].path, "OEBPS/Images/mapa.png")
+        T.eq(book.images[1].caption, ""); T.eq(book.images[1].credit, "")
+        T.eq(book.images[2].caption, "Uma figura pequena.")
+        T.eq(book.images[3].caption, "O imperador Guangxu."); T.eq(book.images[3].credit, "© Fulano / Agência")
+        T.eq(book.images[4].caption, ""); T.eq(book.images[4].credit, "© Beltrano")
+        T.eq(book.images[3].at, book.images[4].at); T.eq(book.images[4].n, 4)
+    end,
+    ["imagens: legendas e notas fora do fluxo de palavras"] = function()
+        local text = table.concat(assert(parse("tests/fixtures/calibre.epub")).words, " ")
+        T.ok(text:find("humana”. Assim", 1, true), "nota devia sumir")
+        T.ok(text:find("10 m2 exatos", 1, true), "sup sem link fica")
+        T.ok(not text:find("Guangxu", 1, true)); T.ok(not text:find("Fulano", 1, true))
+        T.ok(not text:find("figura pequena", 1, true))
+    end,
+    ["imagens: alt só vira legenda quando é texto de verdade"] = function()
+        T.eq(epub.usefulAlt("Mapa da Terra-média"), true)
+        T.eq(epub.usefulAlt("Mapa"), true)
+        for _, alt in ipairs({ "", "Image", "Imagem 3", "Image 38", "capa.jpg", "ROSTO00011o", "img_0042" }) do
+            T.eq(epub.usefulAlt(alt), false, alt)
+        end
+    end,
+    ["imagens: fotos de página pela regra dos 80%"] = function()
+        local stats = {}
+        for k = 1, 10 do stats[k] = { images = 1, hasText = true } end
+        stats[11] = { images = 0, hasText = true }
+        T.eq(epub.scanImageDocs(stats)[1], true) -- 10 de 11 ≥ 80%
+        stats[12], stats[13] = { images = 0, hasText = true }, { images = 2, hasText = true }
+        T.eq(next(epub.scanImageDocs(stats)), nil) -- 10 de 13 < 80%
+    end,
     ["EPUB3: metadados, capítulos do nav e primeira palavra"] = function()
         local book = assert(parse("tests/fixtures/mini.epub"))
         T.eq(book.title, "Livro de Teste & Companhia")
@@ -177,6 +211,16 @@ return {
         if sisifo then
             local book = assert(loader.open(sisifo))
             T.ok(book:count() > 10000, "Sísifo com " .. book:count() .. " palavras")
+        end
+        local china = desktop("História da China O Retrato de uma Civilização e de seu Povo (Michael Wood).epub")
+        if china then
+            local book = assert(loader.open(china))
+            T.ok(#book.images >= 71, #book.images .. " imagens")
+            local found = false
+            for _, im in ipairs(book.images) do if im.caption == "O imperador Guangxu." then found = true end end
+            T.ok(found, "legenda do imperador na imagem")
+            -- nota grudada: dígitos depois de "." ou ")" que não vêm de número ("humana”.1", "a.C.)2"); "1.000" passa
+            for _, w in ipairs(book.words) do T.ok(not w:match("[^%d][%.%)]%d+$"), "nota grudada: " .. w) end
         end
         local got = desktop("1 - A Guerra dos Tronos.epub")
         if got then
