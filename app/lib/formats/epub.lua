@@ -276,15 +276,20 @@ local function pageLabelFor(listed)
 end
 
 M.SCAN_TITLE_RATIO = 0.5
+-- Título só com número também é o de capítulos numerados: só conta em documento do tamanho de uma página
+-- (as páginas escaneadas medidas têm de 1,3 a 4 KB; capítulos, de 12 a 200 KB).
+M.SCAN_BARE_MAX_BYTES = 16384
 
--- Número da página escaneada pelo <title> do documento: "Page 12", "Página 12" ou só "12".
+-- Número da página escaneada pelo <title> do documento: "Page 12", "Página 12" ou só "12" (bare = true).
 local function scannedNumber(head)
     local raw = head and head:match("<[Tt][Ii][Tt][Ll][Ee][^>]*>(.-)</[Tt][Ii][Tt][Ll][Ee]>")
     if not raw then return nil end
     if not utf8util.isValid(raw) then raw = utf8util.fromCp1252(raw) end
     local t = xhtml.plainText(raw)
-    local n = t:match("^[Pp]age%s+(%d+)$") or t:match("^[Pp]ágina%s+(%d+)$") or t:match("^(%d+)$")
-    return n and tonumber(n)
+    local n = t:match("^[Pp]age%s+(%d+)$") or t:match("^[Pp]ágina%s+(%d+)$")
+    if n then return tonumber(n), false end
+    n = t:match("^(%d+)$")
+    return n and tonumber(n), true
 end
 
 -- Título de página escaneada ("Page 12") vira "Página 12".
@@ -483,7 +488,11 @@ function M.parse(archive, name, onProgress)
     -- livro escaneado (um documento por página): ≥ 50% dos documentos com <title> de página
     local scanNum, scannedCount = {}, 0
     for i, item in ipairs(spine) do
-        local n = scannedNumber((archive:readHead(item.path, 4096)))
+        local n, bare = scannedNumber((archive:readHead(item.path, 4096)))
+        if n and bare then
+            local entry = archive:find(item.path)
+            if entry and entry.usize > M.SCAN_BARE_MAX_BYTES then n = nil end
+        end
         if n then scanNum[i], scannedCount = n, scannedCount + 1 end
     end
     if scannedCount / #spine < M.SCAN_TITLE_RATIO then scanNum, scannedCount = {}, 0 end

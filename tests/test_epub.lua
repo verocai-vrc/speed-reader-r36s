@@ -24,7 +24,42 @@ local function desktop(name)
     if f then f:close() return p end
 end
 
+-- EPUB em memória com um documento por item de `docs` ({ title, words, image }), para casos de borda.
+local function fakeEpub(docs)
+    local files = { ["META-INF/container.xml"] = '<container><rootfiles><rootfile full-path="o.opf"/></rootfiles></container>' }
+    local items, refs = {}, {}
+    for k, d in ipairs(docs) do
+        local img = d.image and ('<img src="f' .. k .. '.png" width="400" height="300"/>') or ""
+        files["d" .. k .. ".xhtml"] = "<html><head><title>" .. d.title .. "</title></head><body><p>"
+            .. string.rep("palavra ", d.words) .. "fim.</p>" .. img .. "</body></html>"
+        if d.image then files["f" .. k .. ".png"] = "" end
+        items[#items + 1] = '<item id="d' .. k .. '" href="d' .. k .. '.xhtml" media-type="application/xhtml+xml"/>'
+        refs[#refs + 1] = '<itemref idref="d' .. k .. '"/>'
+    end
+    files["o.opf"] = '<package version="2.0"><metadata><dc:title>Num</dc:title></metadata><manifest>'
+        .. table.concat(items) .. "</manifest><spine>" .. table.concat(refs) .. "</spine></package>"
+    local names = {}
+    for n in pairs(files) do names[#names + 1] = n end
+    return {
+        has = function(_, n) return files[n] ~= nil end,
+        read = function(_, n) return files[n] end,
+        readHead = function(_, n, max) return files[n] and files[n]:sub(1, max) end,
+        find = function(_, n) return files[n] and { name = n, usize = #files[n] } end,
+        list = function() return names end,
+    }
+end
+
 return {
+    ["páginas: título só com número em capítulo longo não faz livro escaneado"] = function()
+        local docs = {}
+        for k = 1, 4 do docs[k] = { title = tostring(k), words = 3000, image = k <= 2 } end
+        local book = assert(epub.parse(fakeEpub(docs), "num.epub"))
+        T.eq(#book.pages, 0); T.eq(#book.images, 2); T.eq(#book.chapters, 4)
+        -- o mesmo título em documentos do tamanho de uma página continua sendo livro escaneado
+        for k = 1, 4 do docs[k] = { title = tostring(k), words = 100 } end
+        book = assert(epub.parse(fakeEpub(docs), "num.epub"))
+        T.eq(#book.pages, 4); T.eq(book.pages[1].kind, "escaneada")
+    end,
     ["xhtml: blocos, títulos, entidades e tags ignoradas"] = function()
         local b = xhtml.blocks([[<html><head><title>X</title><style>p{}</style></head><body>
             <h2 id="a">Título &amp; <em>sub</em></h2><p>Um&nbsp;dois &mdash; três&hellip;</p>
