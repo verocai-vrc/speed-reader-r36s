@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>Livro Escaneado</dc:title><dc:identifier id="id">escaneado</dc:identifier>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="p1" href="page_1.html" media-type="application/xhtml+xml"/>
+<item id="i1" href="img/image_1.png" media-type="image/png"/>
+<item id="p2" href="page_2.html" media-type="application/xhtml+xml"/>
+<item id="i2" href="img/image_2.png" media-type="image/png"/>
+<item id="p3" href="page_3.html" media-type="application/xhtml+xml"/>
+<item id="i3" href="img/image_3.png" media-type="image/png"/>
+<item id="p4" href="page_4.html" media-type="application/xhtml+xml"/>
+<item id="i4" href="img/image_4.png" media-type="image/png"/>
+<item id="p5" href="page_5.html" media-type="application/xhtml+xml"/>
+<item id="i5" href="img/image_5.png" media-type="image/png"/>
+<item id="p6" href="page_6.html" media-type="application/xhtml+xml"/>
+<item id="i6" href="img/image_6.png" media-type="image/png"/>
+<item id="p7" href="page_7.html" media-type="application/xhtml+xml"/>
+<item id="i7" href="img/image_7.png" media-type="image/png"/>
+<item id="p8" href="page_8.html" media-type="application/xhtml+xml"/>
+<item id="i8" href="img/image_8.png" media-type="image/png"/>
+<item id="p9" href="page_9.html" media-type="application/xhtml+xml"/>
+<item id="i9" href="img/image_9.png" media-type="image/png"/>
+<item id="p10" href="page_10.html" media-type="application/xhtml+xml"/>
+<item id="i10" href="img/image_10.png" media-type="image/png"/>
+<item id="p11" href="page_11.html" media-type="application/xhtml+xml"/>
+<item id="i11" href="img/image_11.png" media-type="image/png"/>
+<item id="p12" href="page_12.html" media-type="application/xhtml+xml"/>
+<item id="i12" href="img/image_12.png" media-type="image/png"/>
+  </manifest>
+  <spine><itemref idref="p1"/><itemref idref="p2"/><itemref idref="p3"/><itemref idref="p4"/><itemref idref="p5"/><itemref idref="p6"/><itemref idref="p7"/><itemref idref="p8"/><itemref idref="p9"/><itemref idref="p10"/><itemref idref="p11"/><itemref idref="p12"/></spine>
+</package>

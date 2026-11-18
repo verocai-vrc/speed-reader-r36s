@@ -122,6 +122,32 @@ return {
         stats[12], stats[13] = { images = 0, hasText = true }, { images = 2, hasText = true }
         T.eq(next(epub.scanImageDocs(stats)), nil) -- 10 de 13 < 80%
     end,
+    ["páginas: âncoras do calibre, inclusive no meio da frase"] = function()
+        local book = assert(parse("tests/fixtures/calibre.epub"))
+        T.eq(#book.pages, 12); T.eq(book.pages[1].kind, "impressa"); T.eq(book.pages[12].label, "12")
+        T.eq(book.words[book.pages[5].first], "depois")
+    end,
+    ["páginas: EPUB 3 com pagebreak e page-list; números e nota somem"] = function()
+        local book = assert(parse("tests/fixtures/paginas3.epub"))
+        T.eq(#book.pages, 3); T.eq(book.pages[1].kind, "impressa"); T.eq(book.pages[2].label, "2")
+        T.eq(book.words[book.pages[2].first], "segunda")
+        local text = table.concat(book.words, " ")
+        T.ok(text:find("com texto segunda página aqui. Terceira", 1, true), text)
+        local names = {}
+        for _, im in ipairs(book.images) do names[#names + 1] = im.path:match("[^/]+$") end
+        T.eq(table.concat(names, "|"), "fig.png|svgimg.png")
+        T.eq(book.images[1].caption, "Mapa da Terra-média")
+    end,
+    ["páginas: livro escaneado, sem capítulos, sem fotos e sem o número impresso"] = function()
+        local book = assert(parse("tests/fixtures/escaneado.epub"))
+        T.eq(#book.pages, 12); T.eq(book.pages[1].kind, "escaneada"); T.eq(book.pages[3].label, "3")
+        T.eq(#book.chapters, 0); T.eq(#book.images, 0)
+        for k = 2, #book.pages do
+            local before = book.words[book.pages[k].first - 1]
+            T.ok(not before:match("^%d+$") or before == "1945", "sobrou número: " .. before)
+        end
+        T.ok(table.concat(book.words, " "):find("ano de 1945", 1, true))
+    end,
     ["EPUB3: metadados, capítulos do nav e primeira palavra"] = function()
         local book = assert(parse("tests/fixtures/mini.epub"))
         T.eq(book.title, "Livro de Teste & Companhia")
@@ -225,12 +251,23 @@ return {
         local got = desktop("1 - A Guerra dos Tronos.epub")
         if got then
             local book = assert(loader.open(got))
-            -- sem sumário: um capítulo por página escaneada, pelo <title> "Page N" de cada documento
-            T.ok(#book.chapters > 400, #book.chapters .. " capítulos")
-            T.eq(book.chapters[1].title, "Notice")
-            for k = 2, #book.chapters do T.ok(book.chapters[k].title:match("^Página %d+$"), book.chapters[k].title) end
+            T.eq(#book.images, 0)
+            T.ok(#book.pages > 500 and book.pages[1].kind == "escaneada", #book.pages .. " páginas")
+            for _, c in ipairs(book.chapters) do T.ok(not c.title:match("^Página %d+$"), c.title) end
             T.ok(book:count() > 200000, "Guerra dos Tronos com " .. book:count() .. " palavras")
         end
+        local divina = desktop("divinaComedia.epub")
+        if divina then
+            local book = assert(loader.open(divina))
+            T.ok(#book.pages > 700, #book.pages .. " páginas"); T.eq(#book.images, 0)
+        end
+        if china then
+            local book = assert(loader.open(china))
+            -- 601 âncoras; as páginas sem palavras próprias (capa, em branco, encarte de fotos) se fundem
+            T.ok(#book.pages >= 580, #book.pages .. " páginas"); T.eq(book.pages[#book.pages].label, "624")
+        end
+        local musashi = desktop("Eiji Yoshikawa - Musashi-Estação Liberdade.epub")
+        if musashi then T.eq(#assert(loader.open(musashi)).pages, 0) end
     end,
     ["EPUB de um documento só avisa o progresso dentro dele"] = function()
         local paras = {}
@@ -247,6 +284,7 @@ return {
         local archive = {
             has = function(_, n) return files[n] ~= nil end,
             read = function(_, n) return files[n] end,
+            readHead = function(_, n, max) return files[n] and files[n]:sub(1, max) end,
             list = function() return names end,
         }
         local calls = {}

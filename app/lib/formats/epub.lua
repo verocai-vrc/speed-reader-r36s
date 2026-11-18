@@ -5,6 +5,7 @@ local normalize = require("normalize")
 local utf8util = require("utf8util")
 local bookbuilder = require("bookbuilder")
 local imagesize = require("imagesize")
+local paging = require("paging")
 
 local M = {}
 M.DRM_MESSAGE = "Este livro tem DRM e não pode ser aberto."
@@ -200,6 +201,92 @@ local function readToc(archive, manifest, epub3, bookTitle)
     return epub3 and first(ncxs, ncxEntries) or first(navs, navEntries)
 end
 
+-- Lista de páginas (nav page-list do EPUB 3 e pageList do NCX), por documento em minúsculas:
+-- { ids = { id → rótulo }, starts = { rótulos das páginas que começam no início do documento } }.
+local function readPageList(archive, manifest)
+    local list = {}
+    local function add(dir, href, label)
+        label = label and xhtml.plainText(label) or ""
+        if not href or href == "" or label == "" then return end
+        local path, fragment = splitHref(href)
+        local key = lower(resolve(dir, path))
+        local entry = list[key] or { ids = {}, starts = {} }
+        list[key] = entry
+        if fragment and fragment ~= "" then entry.ids[fragment] = label else entry.starts[#entry.starts + 1] = label end
+    end
+    for _, item in ipairs(manifest) do
+        local isNav = item.properties and (" " .. item.properties .. " "):find("%snav%s")
+        local isNcx = lower(item.mediaType or "") == "application/x-dtbncx+xml"
+        local data = (isNav or isNcx) and readText(archive, item.path)
+        if data then
+            local dir, lowered, pos = dirOf(item.path), lower(data), 1
+            if isNav then
+                while true do
+                    local s, e = find(lowered, "<nav[%s>][^>]*>", pos)
+                    if not s then break end
+                    local stop = find(lowered, "</nav", e + 1, true) or #data + 1
+                    if lowered:sub(s, e):find("page-list", 1, true) then
+                        local p = e + 1
+                        while true do
+                            local as, ae = find(lowered, "<a[%s>][^>]*>", p)
+                            if not as or as > stop then break end
+                            local close = find(lowered, "</a", ae + 1, true)
+                            if not close or close > stop then break end
+                            add(dir, xhtml.attr(data:sub(as, ae), "href"), data:sub(ae + 1, close - 1))
+                            p = close + 3
+                        end
+                    end
+                    pos = e + 1
+                end
+            else
+                while true do
+                    local s, e = find(lowered, "<pagetarget[%s>][^>]*>", pos)
+                    if not s then break end
+                    local stop = find(lowered, "</pagetarget", e + 1, true) or #data + 1
+                    local label, src
+                    local ts = find(lowered, "<text[%s>]", e + 1)
+                    if ts and ts < stop then
+                        local te = find(lowered, ">", ts, true)
+                        local tc = find(lowered, "</text", te + 1, true)
+                        if tc and tc < stop then label = data:sub(te + 1, tc - 1) end
+                    end
+                    local cs = find(lowered, "<content[%s/>]", e + 1)
+                    if cs and cs < stop then
+                        local ce = find(lowered, ">", cs, true)
+                        src = xhtml.attr(data:sub(cs, ce), "src")
+                    end
+                    add(dir, src, label)
+                    pos = e + 1
+                end
+            end
+        end
+    end
+    return list
+end
+
+-- Página de um id do documento: lista de páginas ("lista") ou padrão page_12, pg12, p-12 ("id").
+local function pageLabelFor(listed)
+    return function(id)
+        local label = listed and listed.ids[id]
+        if label then return label, "lista" end
+        local l = lower(id)
+        local n = l:match("^page[_-]?(%d+)$") or l:match("^pg[_-]?(%d+)$") or l:match("^p[_-]?(%d+)$")
+        if n then return tostring(tonumber(n)), "id" end
+    end
+end
+
+M.SCAN_TITLE_RATIO = 0.5
+
+-- Número da página escaneada pelo <title> do documento: "Page 12", "Página 12" ou só "12".
+local function scannedNumber(head)
+    local raw = head and head:match("<[Tt][Ii][Tt][Ll][Ee][^>]*>(.-)</[Tt][Ii][Tt][Ll][Ee]>")
+    if not raw then return nil end
+    if not utf8util.isValid(raw) then raw = utf8util.fromCp1252(raw) end
+    local t = xhtml.plainText(raw)
+    local n = t:match("^[Pp]age%s+(%d+)$") or t:match("^[Pp]ágina%s+(%d+)$") or t:match("^(%d+)$")
+    return n and tonumber(n)
+end
+
 -- Título de página escaneada ("Page 12") vira "Página 12".
 local function translatePage(title)
     local n = title:match("^Page (%d+)$")
@@ -391,6 +478,16 @@ function M.parse(archive, name, onProgress)
     local cover = {}
     cover.paths, cover.docs = coverInfo(opf, byId, opfDir)
     local docs, stats = {}, {}
+    local pageList = readPageList(archive, manifest)
+
+    -- livro escaneado (um documento por página): ≥ 50% dos documentos com <title> de página
+    local scanNum, scannedCount = {}, 0
+    for i, item in ipairs(spine) do
+        local n = scannedNumber((archive:readHead(item.path, 4096)))
+        if n then scanNum[i], scannedCount = n, scannedCount + 1 end
+    end
+    if scannedCount / #spine < M.SCAN_TITLE_RATIO then scanNum, scannedCount = {}, 0 end
+    local trailing = {} -- número impresso no fim de cada página escaneada: { index, delta }
 
     local b = bookbuilder.new()
     for i, item in ipairs(spine) do
@@ -399,9 +496,10 @@ function M.parse(archive, name, onProgress)
         local data = readText(archive, item.path)
         if data then
             -- metade do tempo do documento é a leitura do HTML, metade a montagem das palavras
+            local listed = pageList[lower(item.path)]
             local blocks = xhtml.blocks(data, onProgress and function(f)
                 onProgress((i - 1 + 0.5 * f) / #spine)
-            end)
+            end, { pageLabel = pageLabelFor(listed) })
             local docDir = dirOf(item.path)
             local captionsUsed = attachCaptions(blocks)
             for k, block in ipairs(blocks) do
@@ -431,7 +529,13 @@ function M.parse(archive, name, onProgress)
             end
             -- sem sumário: capítulos pelos títulos h1/h2 ou, se o documento não tiver, pelo <title> dele
             local docTitle
-            if #toc == 0 then
+            local pageNum = scanNum[i]
+            local wordsBefore = #b.words
+            if pageNum then b:mark({ mark = "page", label = tostring(pageNum), source = "escaneada" }) end
+            for _, label in ipairs(listed and listed.starts or {}) do
+                b:mark({ mark = "page", label = label, source = "lista" })
+            end
+            if #toc == 0 and not pageNum then
                 local hasHeading = false
                 for _, block in ipairs(blocks) do
                     if block.heading and block.heading <= 2 then hasHeading = true break end
@@ -454,11 +558,30 @@ function M.parse(archive, name, onProgress)
             if #blocks == 0 then
                 for _, t in ipairs(startsAt[1] or {}) do b:chapter(t) end
             end
+            local last = #b.words > wordsBefore and b.words[#b.words]
+            if pageNum and last and last:match("^%d+$") then
+                trailing[#trailing + 1] = { index = #b.words, delta = tonumber(last) - pageNum }
+            end
         end
         if onProgress then onProgress(i / #spine) end
     end
+    -- o número impresso no fim da página escaneada sai quando o mesmo desvio aparece em ≥ 50% delas
+    local counts, best = {}, nil
+    for _, t in ipairs(trailing) do counts[t.delta] = (counts[t.delta] or 0) + 1 end
+    for d, c in pairs(counts) do
+        if not best or c > counts[best] or (c == counts[best] and d < best) then best = d end
+    end
+    if best and counts[best] >= M.SCAN_TITLE_RATIO * scannedCount then
+        local drop = {}
+        for _, t in ipairs(trailing) do if t.delta == best then drop[#drop + 1] = t.index end end
+        b:dropWords(drop)
+    end
+
     local book = b:build({ title = title, author = author })
-    chooseImages(book, archive, docs, stats, cover, nil)
+    book.pages = paging.choose(book.pages, #book.words)
+    local scannedDocs = {}
+    for i in pairs(scanNum) do scannedDocs[i] = true end
+    chooseImages(book, archive, docs, stats, cover, scannedDocs)
     return book
 end
 
