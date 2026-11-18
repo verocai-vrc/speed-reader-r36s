@@ -44,18 +44,22 @@ local function hasToken(value, token)
     return value ~= nil and (" " .. lower(value) .. " "):find("[%s:]" .. token .. "[%s]") ~= nil
 end
 
--- Classe de legenda: "caption", "credit" ou nil.
-local function captionKind(tagName, class, text)
-    local kind
+-- Legenda pela tag e pela classe: "caption", "credit" ou nil.
+local function classKind(tagName, class)
     local c = lower(class or "")
-    if c:find("credit", 1, true) or c:find("credito", 1, true) or c:find("crédito", 1, true) then
-        kind = "credit"
-    elseif tagName == "figcaption" or c:find("caption", 1, true) or c:find("legenda", 1, true) then
-        kind = "caption"
-    end
-    if kind == "caption" and (text:sub(1, 2) == "\194\169" or text:match("^%([cC]%)")) then kind = "credit" end
+    if c:find("credit", 1, true) or c:find("credito", 1, true) or c:find("crédito", 1, true) then return "credit" end
+    if tagName == "figcaption" or c:find("caption", 1, true) or c:find("legenda", 1, true) then return "caption" end
+    return nil
+end
+
+-- Legenda que começa com © ou (c) é crédito.
+local function captionKind(kind, text)
+    if kind == "caption" and (text:sub(1, 2) == "\194\169" or text:match("^%([cC]%)")) then return "credit" end
     return kind
 end
+
+-- Elementos de bloco sem conteúdo: separam blocos mas não abrem contexto.
+local VOID_BLOCK = { br = true, hr = true }
 
 -- Posição logo depois do fechamento `</name>` correspondente (sem aninhamento da mesma tag), e o miolo.
 local closePatterns = {}
@@ -77,7 +81,9 @@ local function number(v)
     return nil
 end
 
--- Lista de blocos {text, heading, anchors, parts, caption, group}.
+-- Lista de blocos {text, heading, anchors, parts, caption, group, chain}.
+--   caption: "caption"/"credit" pelo bloco aberto mais próximo que é legenda (figcaption, classe caption,
+--   legenda, crédito); chain: grupos abertos, do mais externo ao bloco (só em legendas e blocos com imagem).
 --   text: texto do bloco sem marcas; parts (só com marcas): textos e marcas
 --   {mark="page", label, source} / {mark="image", src, width, height, alt, figure} na ordem.
 -- opts.pageLabel(id) -> rótulo, origem: ids que são páginas (lista de páginas ou padrão de id).
@@ -92,7 +98,7 @@ function M.blocks(s, onProgress, opts)
     local anchors = nil
     local skipDepth, skipName = 0, nil
     local groups, groupCount, figureDepth = {}, 0, 0
-    local blockTag, blockClass = nil, nil
+    local open = {} -- blocos abertos: { name, kind }
     local svgW, svgH
     local pos, len = 1, #s
 
@@ -131,12 +137,26 @@ function M.blocks(s, onProgress, opts)
                 end
             end
         end
+        local withImage = false
+        for _, seg in ipairs(segs) do
+            if type(seg) == "table" and seg.mark == "image" then withImage = true break end
+        end
         segs, hasMarks = {}, false
         if text ~= "" or parts then
             local group = groups[#groups]
+            local kind
+            if text ~= "" then
+                for k = #open, 1, -1 do
+                    if open[k].kind then kind = captionKind(open[k].kind, text) break end
+                end
+            end
+            local chain
+            if kind or withImage then
+                chain = {}
+                for k, g in ipairs(groups) do chain[k] = g.id end
+            end
             blocks[#blocks + 1] = { text = text, heading = heading, anchors = anchors, parts = parts,
-                caption = text ~= "" and captionKind(blockTag, blockClass, text) or nil,
-                group = group and group.id or 0 }
+                caption = kind, group = group and group.id or 0, chain = chain }
             anchors = nil
             if onProgress and #blocks % M.PROGRESS_BLOCKS == 0 then onProgress(pos / (len + 1)) end
         end
@@ -199,13 +219,14 @@ function M.blocks(s, onProgress, opts)
                 end
             elseif hasToken(epubType, "noteref") or role == "doc-noteref" then
                 -- chamada de nota marcada: some com o conteúdo
-                if not selfClosing then pos = closeOf(s, pos, name) or len + 1 end
+                -- sem fechamento, só a tag sai (o resto do documento fica)
+                if not selfClosing then pos = closeOf(s, pos, name) or pos end
             elseif hasToken(epubType, "pagebreak") or role == "doc-pagebreak" then
                 if BLOCK[name] then flush() end
                 local inner = ""
                 if not selfClosing then
                     local after, body = closeOf(s, pos, name)
-                    pos = after or len + 1
+                    pos = after or pos
                     inner = body and M.plainText(body) or ""
                 end
                 local label = M.attr(tag, "title") or M.attr(tag, "aria-label") or inner
@@ -230,9 +251,16 @@ function M.blocks(s, onProgress, opts)
                 if BLOCK[name] then
                     flush()
                     if closing then
-                        blockTag, blockClass = nil, nil
-                    else
-                        blockTag, blockClass = name, M.attr(tag, "class")
+                        for k = #open, 1, -1 do
+                            if open[k].name == name then
+                                for _ = k, #open do table.remove(open) end
+                                break
+                            end
+                        end
+                    elseif not (VOID_BLOCK[name] or selfClosing) then
+                        -- <p> sem fechamento termina no próximo <p>, como no HTML
+                        if name == "p" and open[#open] and open[#open].name == "p" then table.remove(open) end
+                        open[#open + 1] = { name = name, kind = classKind(name, M.attr(tag, "class")) }
                     end
                 end
                 if GROUP[name] and not selfClosing then

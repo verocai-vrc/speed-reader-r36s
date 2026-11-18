@@ -277,8 +277,9 @@ end
 
 M.SCAN_TITLE_RATIO = 0.5
 -- Título só com número também é o de capítulos numerados: só conta em documento do tamanho de uma página
--- (as páginas escaneadas medidas têm de 1,3 a 4 KB; capítulos, de 12 a 200 KB).
-M.SCAN_BARE_MAX_BYTES = 16384
+-- (as páginas escaneadas medidas têm de 1,3 a 4 KB; capítulos, de 12 a 200 KB, e um capítulo curto de
+-- ~1200 palavras já passa de 9 KB).
+M.SCAN_BARE_MAX_BYTES = 6144
 
 -- Número da página escaneada pelo <title> do documento: "Page 12", "Página 12" ou só "12" (bare = true).
 local function scannedNumber(head)
@@ -323,15 +324,26 @@ local function imageMarksOf(block)
     return list
 end
 
--- Liga cada imagem às legendas vizinhas no mesmo grupo (depois dela; senão, antes) e devolve o conjunto
--- dos blocos de legenda usados, que saem do fluxo de palavras.
+M.CAPTION_MAX_CHARS = 1500 -- legenda maior que isso é texto do livro marcado por engano
+
+-- O grupo `id` contém o bloco (0 é o corpo do documento, que contém tudo)?
+local function inside(block, id)
+    if id == 0 or block.group == id then return true end
+    for _, g in ipairs(block.chain or {}) do if g == id then return true end end
+    return false
+end
+
+-- Liga cada imagem às legendas vizinhas (depois dela; senão, antes) no mesmo grupo, num grupo que a contém ou
+-- num grupo dentro do dela, e devolve o conjunto dos blocos de legenda usados, que saem do fluxo de palavras.
 local function attachCaptions(blocks)
     local used = {}
-    local function collect(from, step, group)
-        local found = {}
+    local function collect(from, step, image)
+        local found, chars = {}, 0
         local j = from
-        while blocks[j] and blocks[j].caption and blocks[j].group == group and not used[j]
-            and #imageMarksOf(blocks[j]) == 0 do
+        while blocks[j] and blocks[j].caption and not used[j] and #imageMarksOf(blocks[j]) == 0
+            and (inside(image, blocks[j].group) or inside(blocks[j], image.group)) do
+            chars = chars + #blocks[j].text
+            if chars > M.CAPTION_MAX_CHARS then break end
             found[#found + 1] = j
             j = j + step
         end
@@ -340,8 +352,8 @@ local function attachCaptions(blocks)
     for k, block in ipairs(blocks) do
         local marks = imageMarksOf(block)
         if #marks > 0 then
-            local idx = collect(k + 1, 1, block.group)
-            if #idx == 0 then idx = collect(k - 1, -1, block.group) end
+            local idx = collect(k + 1, 1, block)
+            if #idx == 0 then idx = collect(k - 1, -1, block) end
             table.sort(idx)
             local caption, credit = {}, {}
             for _, j in ipairs(idx) do

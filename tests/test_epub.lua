@@ -30,9 +30,11 @@ local function fakeEpub(docs)
     local items, refs = {}, {}
     for k, d in ipairs(docs) do
         local img = d.image and ('<img src="f' .. k .. '.png" width="400" height="300"/>') or ""
-        files["d" .. k .. ".xhtml"] = "<html><head><title>" .. d.title .. "</title></head><body><p>"
-            .. string.rep("palavra ", d.words) .. "fim.</p>" .. img .. "</body></html>"
+        local body = d.body or ("<p>" .. string.rep("palavra ", d.words) .. "fim.</p>" .. img)
+        files["d" .. k .. ".xhtml"] = "<html><head><title>" .. d.title .. "</title></head><body>" .. body
+            .. "</body></html>"
         if d.image then files["f" .. k .. ".png"] = "" end
+        for _, f in ipairs(d.files or {}) do files[f] = "" end
         items[#items + 1] = '<item id="d' .. k .. '" href="d' .. k .. '.xhtml" media-type="application/xhtml+xml"/>'
         refs[#refs + 1] = '<itemref idref="d' .. k .. '"/>'
     end
@@ -55,6 +57,9 @@ return {
         for k = 1, 4 do docs[k] = { title = tostring(k), words = 3000, image = k <= 2 } end
         local book = assert(epub.parse(fakeEpub(docs), "num.epub"))
         T.eq(#book.pages, 0); T.eq(#book.images, 2); T.eq(#book.chapters, 4)
+        -- capítulos curtos (~1200 palavras, ~10 KB) também não são páginas
+        for k = 1, 4 do docs[k] = { title = tostring(k), words = 1200 } end
+        T.eq(#assert(epub.parse(fakeEpub(docs), "num.epub")).pages, 0)
         -- o mesmo título em documentos do tamanho de uma página continua sendo livro escaneado
         for k = 1, 4 do docs[k] = { title = tostring(k), words = 100 } end
         book = assert(epub.parse(fakeEpub(docs), "num.epub"))
@@ -122,6 +127,34 @@ return {
         T.eq(g[1].group, g[3].group); T.ok(g[4].group ~= g[1].group)
         T.eq(xhtml.blocks([[<p class="legenda-foto">Foto.</p>]])[1].caption, "caption")
         T.eq(xhtml.blocks([[<p class="credito">Agência</p>]])[1].caption, "credit")
+    end,
+    ["xhtml: legenda herdada de figcaption e de contêiner; <br> não corta a legenda"] = function()
+        local f = xhtml.blocks([[<figure><img src="f.png"/><figcaption><p>Legenda da figura.</p></figcaption></figure>]])
+        T.eq(f[2].text, "Legenda da figura."); T.eq(f[2].caption, "caption")
+        T.eq(xhtml.blocks([[<div class="caption"><p>Legenda em div.</p></div>]])[1].caption, "caption")
+        local b = xhtml.blocks([[<p class="caption">O imperador.<br/>Pintura de 1890.</p><p>Texto.</p>]])
+        T.eq(b[1].caption, "caption"); T.eq(b[2].caption, "caption"); T.eq(b[3].caption, nil)
+    end,
+    ["xhtml: nota ou quebra de página sem fechamento não apaga o resto do documento"] = function()
+        local function text(blocks)
+            local t = {}
+            for _, bl in ipairs(blocks) do t[#t + 1] = bl.text end
+            return table.concat(t, " ")
+        end
+        T.ok(text(xhtml.blocks([[<p>Um<a epub:type="noteref" href="#n1">1</p><p>Dois três.</p>]])):find("Dois três.", 1, true))
+        T.ok(text(xhtml.blocks([[<p>Fim<span epub:type="pagebreak" title="5"></p><p>Seguinte.</p>]])):find("Seguinte.", 1, true))
+    end,
+    ["imagens: legendas em figcaption com parágrafo, em div vizinho e em figure com div"] = function()
+        local body = [[<p>Antes.</p><figure><img src="a.png"/><figcaption><p>Legenda A.</p></figcaption></figure>
+<p>Meio um.</p><div class="calibre1"><img src="b.png"/></div><p class="caption">Legenda B.</p>
+<p>Meio dois.</p><figure><div class="fig"><img src="c.png"/></div><figcaption>Legenda C.</figcaption></figure>
+<p>Depois.</p>]]
+        local book = assert(epub.parse(fakeEpub({ { title = "Cap", body = body, files = { "a.png", "b.png", "c.png" } } }),
+            "f.epub"))
+        local caps = {}
+        for _, im in ipairs(book.images) do caps[#caps + 1] = im.caption end
+        T.eq(table.concat(caps, "|"), "Legenda A.|Legenda B.|Legenda C.")
+        T.eq(table.concat(book.words, " "), "Antes. Meio um. Meio dois. Depois.")
     end,
     ["imagens: conteúdo para, capa, ornamento repetido e miniatura não"] = function()
         local book = assert(parse("tests/fixtures/calibre.epub"))
