@@ -18,6 +18,28 @@ local function writeFile(path, s)
 end
 
 return {
+    ["cache v2: páginas e imagens de ida e volta; virtuais não são gravadas"] = function()
+        local s = store.new(tempDir())
+        local b = bookbuilder.new()
+        b:paragraphParts({ { mark = "page", label = "1", source = "lista" }, "a b c" })
+        b:paragraphParts({ { mark = "image", path = "OEBPS/f.png", caption = "Le\tgenda\n2", credit = "© X" }, "d" })
+        local bk = b:build({ title = "T" })
+        bk.pages = { { first = 1, label = "1", kind = "impressa" } }
+        bk:numberImages()
+        s:saveBook("k", bk)
+        local back = assert(s:loadBook("k"))
+        T.eq(back.pages[1].kind, "impressa"); T.eq(back.images[1].caption, "Le\tgenda\n2"); T.eq(back.images[1].n, 1)
+        bk.pages = { { first = 1, label = "1", kind = "virtual" } }
+        s:saveBook("v", bk)
+        T.eq(#assert(s:loadBook("v")).pages, 0)
+    end,
+    ["cache v1: loadBook recusa, loadOldWords devolve as palavras"] = function()
+        local d = tempDir()
+        local s = store.new(d)
+        writeFile(d .. "/cache/old.lrsvp", "LRSVP1 1\nT\nA\n3\n1\n0\num\ndois\ntrês\nFIM\n")
+        T.eq(s:loadBook("old"), nil)
+        T.eq(table.concat(s:loadOldWords("old"), "|"), "um|dois|três")
+    end,
     ["shellQuote resiste a aspas e espaços"] = function()
         local q = fsutil.shellQuote("a'b c")
         T.eq(io.popen("printf %s " .. q):read("*a"), "a'b c")

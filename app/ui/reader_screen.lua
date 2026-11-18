@@ -1,7 +1,9 @@
 -- Leitura RSVP: uma palavra por vez, com o centro da letra de foco na âncora.
 local draw = require("draw")
 local pacing = require("pacing")
+local relocate = require("relocate")
 local session = require("session")
+local storelib = require("store")
 local utf8util = require("utf8util")
 
 local M = {}
@@ -22,7 +24,13 @@ function M:enter()
     local cfg, store = self.ctx.cfg, self.ctx.store
     local p = store:loadProgress(self.item.key)
     if p and type(p.wpm) == "number" then cfg.wpm = math.max(pacing.WPM_MIN, math.min(pacing.WPM_MAX, p.wpm)) end
-    self.session = session.new(self.book, cfg, p and p.index or 1)
+    local index = p and p.index or 1
+    if p and (p.cacheVersion or 1) < storelib.CACHE_VERSION then
+        -- progresso de um cache antigo: o livro reprocessado pode ter menos palavras
+        index = relocate.index(self.item.oldWords, p.index, p.count, self.book)
+    end
+    self.item.oldWords = nil
+    self.session = session.new(self.book, cfg, index)
     cfg.lastBook = self.item.rel
     store:saveConfig(cfg)
     self.batteryAt = -math.huge
@@ -32,7 +40,8 @@ end
 function M:save(now)
     local s = self.session
     self.ctx.store:saveProgress(self.item.key, { index = s:index(), wpm = self.ctx.cfg.wpm, lastRead = os.time(),
-        title = self.book.title ~= "" and self.book.title or self.item.title, count = self.book:count() })
+        title = self.book.title ~= "" and self.book.title or self.item.title, count = self.book:count(),
+        cacheVersion = storelib.CACHE_VERSION })
     s:saved(now)
 end
 

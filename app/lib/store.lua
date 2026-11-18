@@ -7,7 +7,7 @@ local Store = {}
 Store.__index = Store
 
 -- Versão do conteúdo do cache: mude ao alterar tokenizador ou formatos, para reprocessar os livros.
-M.CACHE_VERSION = 1
+M.CACHE_VERSION = 2
 
 M.DEFAULT_CONFIG = {
     wpm = 300, longWordDelayMs = 200, complexWordDelayMs = 200, punctuationDelayMs = 200,
@@ -110,7 +110,8 @@ end
 
 function Store:cachePath(key) return self.dir .. "/cache/" .. key .. ".lrsvp" end
 
--- Formato texto LRSVP1: cabeçalho, capítulos, e uma palavra por linha; termina com "FIM".
+-- Formato texto LRSVP1: cabeçalho, capítulos, páginas (v2), imagens (v2) e uma palavra por linha; termina com
+-- "FIM". Páginas virtuais não são gravadas: o livro as recalcula ao abrir.
 function Store:saveBook(key, b)
     local out = {}
     out[1] = "LRSVP1 " .. M.CACHE_VERSION
@@ -120,13 +121,23 @@ function Store:saveBook(key, b)
     out[5] = table.concat(b.paraStarts, ",")
     out[6] = tostring(#b.chapters)
     for _, c in ipairs(b.chapters) do out[#out + 1] = c.first .. "\t" .. escape(c.title) end
+    local pages = {}
+    for _, pg in ipairs(b.pages or {}) do
+        if pg.kind ~= "virtual" then pages[#pages + 1] = pg.first .. "\t" .. escape(pg.kind) .. "\t" .. escape(pg.label) end
+    end
+    out[#out + 1] = tostring(#pages)
+    for _, l in ipairs(pages) do out[#out + 1] = l end
+    out[#out + 1] = tostring(#(b.images or {}))
+    for _, im in ipairs(b.images or {}) do
+        out[#out + 1] = im.at .. "\t" .. escape(im.path) .. "\t" .. escape(im.caption or "") .. "\t" .. escape(im.credit or "")
+    end
     out[#out + 1] = table.concat(b.words, "\n")
     out[#out + 1] = "FIM\n"
     return fsutil.writeAtomic(self:cachePath(key), table.concat(out, "\n"))
 end
 
-function Store:loadBook(key)
-    local data = fsutil.readAll(self:cachePath(key))
+-- Lê um cache da versão dada (a 1 não tem páginas nem imagens). Devolve os campos, ou nil.
+local function readCache(data, version)
     if not data or data:sub(-5) ~= "\nFIM\n" then return nil end
     local pos = 1
     local function line()
@@ -136,7 +147,7 @@ function Store:loadBook(key)
         pos = e + 1
         return l
     end
-    if line() ~= "LRSVP1 " .. M.CACHE_VERSION then return nil end
+    if line() ~= "LRSVP1 " .. version then return nil end
     local title, author = unescape(line() or ""), unescape(line() or "")
     local count = tonumber(line())
     local startsLine = line()
@@ -146,10 +157,26 @@ function Store:loadBook(key)
     for n in startsLine:gmatch("%d+") do paraStarts[#paraStarts + 1] = tonumber(n) end
     local chapters = {}
     for i = 1, nChapters do
-        local l = line()
-        local first, t = (l or ""):match("^(%d+)\t(.*)$")
+        local first, t = (line() or ""):match("^(%d+)\t(.*)$")
         if not first then return nil end
         chapters[i] = { first = tonumber(first), title = unescape(t) }
+    end
+    local pages, images = {}, {}
+    if version >= 2 then
+        local nPages = tonumber(line())
+        if not nPages then return nil end
+        for i = 1, nPages do
+            local first, kind, label = (line() or ""):match("^(%d+)\t([^\t]*)\t(.*)$")
+            if not first then return nil end
+            pages[i] = { first = tonumber(first), kind = unescape(kind), label = unescape(label) }
+        end
+        local nImages = tonumber(line())
+        if not nImages then return nil end
+        for i = 1, nImages do
+            local at, path, caption, credit = (line() or ""):match("^(%d+)\t([^\t]*)\t([^\t]*)\t(.*)$")
+            if not at then return nil end
+            images[i] = { at = tonumber(at), path = unescape(path), caption = unescape(caption), credit = unescape(credit) }
+        end
     end
     local words, n = {}, 0
     local body = data:sub(pos, #data - 5)
@@ -160,7 +187,22 @@ function Store:loadBook(key)
         end
     end
     if n ~= count then return nil end
-    return book.wrap({ title = title, author = author, words = words, paraStarts = paraStarts, chapters = chapters })
+    return { title = title, author = author, words = words, paraStarts = paraStarts, chapters = chapters,
+        pages = pages, images = images }
+end
+
+function Store:loadBook(key)
+    local t = readCache(fsutil.readAll(self:cachePath(key)), M.CACHE_VERSION)
+    if not t then return nil end
+    local b = book.wrap(t)
+    b:numberImages()
+    return b
+end
+
+-- Palavras de um cache do formato antigo (versão 1), para achar o ponto de leitura no livro reprocessado.
+function Store:loadOldWords(key)
+    local t = readCache(fsutil.readAll(self:cachePath(key)), 1)
+    return t and t.words
 end
 
 return M

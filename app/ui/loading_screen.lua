@@ -15,7 +15,12 @@ function M:enter()
     self.started = love.timer.getTime()
     self.co = coroutine.create(function()
         local cached = store:loadBook(item.key)
-        if cached then return cached, nil, true end
+        if cached then
+            cached:ensureVirtualPages()
+            return cached, nil, true
+        end
+        -- cache do formato antigo: as palavras dele acham o ponto de leitura no livro reprocessado
+        item.oldWords = store:loadOldWords(item.key)
         coroutine.yield()
         local book, err = loader.open(item.path, function(f)
             self.fraction = f
@@ -25,6 +30,7 @@ function M:enter()
             self.fraction = 1
             coroutine.yield()
             store:saveBook(item.key, book)
+            book:ensureVirtualPages()
         end
         return book, err, false
     end)
