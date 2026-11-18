@@ -18,10 +18,21 @@ local function chapterTitles(book)
     return table.concat(t, "|")
 end
 
+-- Livro da área de trabalho pelo nome; aceita um sufixo a mais antes da extensão ("Nome (…).epub").
 local function desktop(name)
-    local p = os.getenv("HOME") .. "/Desktop/" .. name
-    local f = io.open(p, "rb")
-    if f then f:close() return p end
+    local dir = os.getenv("HOME") .. "/Desktop/"
+    local f = io.open(dir .. name, "rb")
+    if f then f:close() return dir .. name end
+    local stem, ext = name:match("^(.*)(%.[^.]+)$")
+    local ls = stem and io.popen('ls -1 "' .. dir .. '" 2>/dev/null')
+    if not ls then return end
+    for entry in ls:lines() do
+        if entry:sub(1, #stem) == stem and entry:sub(-#ext) == ext then
+            ls:close()
+            return dir .. entry
+        end
+    end
+    ls:close()
 end
 
 -- EPUB em memória com um documento por item de `docs` ({ title, words, image }), para casos de borda.
