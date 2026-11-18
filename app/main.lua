@@ -49,6 +49,7 @@ function love.load(arg)
     app = App.new(ctx)
     ctx.app = app
     inp = input.new()
+    ctx.held = function(name) return inp:isHeld(name) end
 
     local bookArg
     for _, a in ipairs(arg or {}) do

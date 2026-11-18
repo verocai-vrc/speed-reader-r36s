@@ -23,6 +23,32 @@ local function reader()
 end
 
 return {
+    ["imagem: ajuste, centro e contador"] = function()
+        local Img = require("image_screen")
+        T.eq(Img.fitScale(1000, 500, 600, 300), 0.6)
+        T.eq(Img.fitScale(100, 100, 600, 400), 2)
+        local cx, cy = Img.clampCenter(0, 0, 1000, 500, 0.6, 600, 300); T.eq(cx, 500); T.eq(cy, 250)
+        cx = Img.clampCenter(0, 250, 1000, 500, 1.2, 600, 300); T.eq(cx, 250) -- 600/1.2/2
+        T.eq(Img.counter(2, 71), "2 de 71")
+    end,
+    ["imagem: galeria passa com A, libera a anterior e termina uma vez"] = function()
+        local released, done = 0, {}
+        local fake = function() return { getWidth = function() return 640 end, getHeight = function() return 400 end,
+            release = function() released = released + 1 end } end
+        local s = require("image_screen").new({ images = { { n = 1 }, { n = 2 }, { n = 3 } }, total = 3, bookPath = "x",
+            load = fake, onDone = function(r) done[#done + 1] = r end })
+        s.app = { pop = function() end }; s.ctx = { cfg = {}, held = function() return false end, theme = function() return {} end }
+        s:enter(); s:button("a"); s:button("a"); T.eq(released, 2)
+        s:button("a"); T.eq(table.concat(done, ","), "fim")
+    end,
+    ["imagem: B pula e erro de carga não trava"] = function() -- Review Focus 1
+        local done
+        local s = require("image_screen").new({ images = { { n = 1, caption = "Legenda" } }, total = 1, bookPath = "x",
+            load = function() return nil, "Não consigo mostrar esta imagem" end, onDone = function(r) done = r end })
+        s.app = { pop = function() end }; s.ctx = { cfg = {}, held = function() return false end }
+        s:enter(); T.eq(s.err, "Não consigo mostrar esta imagem")
+        s:button("b"); T.eq(done, "pular")
+    end,
     ["página: A volta a ler a partir da palavra marcada"] = function()
         local r, cfg = reader()
         local Page = require("page_screen")

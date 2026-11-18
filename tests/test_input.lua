@@ -7,6 +7,16 @@ local function names(events)
 end
 
 return {
+    ["isHeld: segurado pelo direcional ou pelo analógico até soltar todos"] = function()
+        local inp = input.new()
+        T.eq(inp:isHeld("left"), false)
+        inp:gamepadPressed("dpleft", 0)
+        inp:gamepadAxis("leftx", -1, 10)
+        inp:gamepadReleased("dpleft")
+        T.eq(inp:isHeld("left"), true)
+        inp:gamepadAxis("leftx", 0, 20)
+        T.eq(inp:isHeld("left"), false)
+    end,
     ["botão do gamepad vira nome lógico"] = function()
         local i = input.new({ delay = 350, interval = 90 })
         i:gamepadPressed("dpup", 0)

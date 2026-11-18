@@ -118,6 +118,11 @@ function I:poll(now)
     return events
 end
 
+-- Botão (ou direção do analógico) segurado agora.
+function I:isHeld(name)
+    return self.holders[name] ~= nil
+end
+
 -- Esquece tudo o que está pressionado (ao trocar de tela ou perder o foco).
 function I:reset()
     self.holders, self.held, self.axisState, self.queue = {}, {}, {}, {}
