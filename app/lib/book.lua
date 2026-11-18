@@ -12,6 +12,8 @@ function M.wrap(t)
     t.words = t.words or {}
     t.paraStarts = t.paraStarts or {}
     t.chapters = t.chapters or {}
+    t.pages = t.pages or {}
+    t.images = t.images or {}
     return setmetatable(t, Book)
 end
 
@@ -46,6 +48,42 @@ end
 function Book:chapterOf(i)
     local c = lastAtOrBefore(self.chapters, i, "first")
     return c > 0 and c or nil
+end
+
+-- Página (índice em `pages`) da palavra i; nil antes da primeira página ou sem páginas.
+function Book:pageOf(i)
+    local k = lastAtOrBefore(self.pages, i, "first")
+    return k > 0 and k or nil
+end
+
+-- Índice k da página que começa exatamente na palavra i, ou nil.
+function Book:pageStartsAt(i)
+    local k = self:pageOf(i)
+    if k and self.pages[k].first == i then return k end
+    return nil
+end
+
+-- Imagens que ficam antes da palavra `at` (at = #words + 1: depois da última).
+function Book:imagesAt(at)
+    local list = {}
+    local k = lastAtOrBefore(self.images, at, "at")
+    while k > 0 and self.images[k].at == at do
+        table.insert(list, 1, self.images[k])
+        k = k - 1
+    end
+    return list
+end
+
+function Book:numberImages()
+    for k, im in ipairs(self.images) do im.n = k end
+end
+
+-- Sem páginas marcadas, páginas virtuais (calculadas ao abrir; não vão para o cache).
+function Book:ensureVirtualPages()
+    if #self.pages == 0 and #self.words > 0 then
+        local paging = require("paging")
+        self.pages = paging.virtual(self, paging.VIRTUAL_SIZE, paging.VIRTUAL_SLACK)
+    end
 end
 
 function Book:endsSentence(i)

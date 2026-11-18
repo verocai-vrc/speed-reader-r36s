@@ -9,7 +9,7 @@ local Builder = {}
 Builder.__index = Builder
 
 function M.new()
-    return setmetatable({ words = {}, paraStarts = {}, chapters = {}, pending = true }, Builder)
+    return setmetatable({ words = {}, paraStarts = {}, chapters = {}, marks = {}, pending = true }, Builder)
 end
 
 local EM_DASH = "\226\128\148"
@@ -49,6 +49,39 @@ function Builder:paragraph(text)
     self.pending = true
 end
 
+-- Marca (página ou imagem) antes da próxima palavra: m.at = #words + 1.
+function Builder:mark(m)
+    m.at = #self.words + 1
+    self.marks[#self.marks + 1] = m
+end
+
+-- Parágrafo feito de textos e marcas, na ordem.
+function Builder:paragraphParts(parts)
+    self.pending = true
+    for _, part in ipairs(parts) do
+        if type(part) == "table" then self:mark(part) else self:text(part) end
+    end
+    self.pending = true
+end
+
+-- Remove palavras (índices em ordem crescente) e recua tudo o que aponta para depois delas.
+function Builder:dropWords(indices)
+    if #indices == 0 then return end
+    local removed = {}
+    for _, i in ipairs(indices) do removed[i] = true end
+    local before = {} -- before[p] = removidas antes da posição p
+    local words, count = {}, 0
+    for p = 1, #self.words + 1 do
+        before[p] = count
+        if removed[p] then count = count + 1 elseif p <= #self.words then words[#words + 1] = self.words[p] end
+    end
+    local function remap(p) return p - (before[p] or count) end
+    self.words = words
+    for k, s in ipairs(self.paraStarts) do self.paraStarts[k] = remap(s) end
+    for _, c in ipairs(self.chapters) do c.first = remap(c.first) end
+    for _, m in ipairs(self.marks) do m.at = remap(m.at) end
+end
+
 function Builder:chapter(title)
     if not title or title == "" then return end
     local marker = { title = title, first = #self.words + 1 }
@@ -73,8 +106,16 @@ function Builder:build(meta)
     for _, c in ipairs(self.chapters) do
         if c.first <= n then chapters[#chapters + 1] = c end
     end
+    local pages, images = {}, {}
+    for _, m in ipairs(self.marks) do
+        if m.mark == "page" then
+            if m.at <= n then pages[#pages + 1] = { first = m.at, label = m.label, source = m.source } end
+        elseif m.mark == "image" then
+            if m.at <= n + 1 then images[#images + 1] = m end
+        end
+    end
     return book.wrap({ title = meta.title or "", author = meta.author or "", words = self.words,
-        paraStarts = starts, chapters = chapters })
+        paraStarts = starts, chapters = chapters, pages = pages, images = images })
 end
 
 return M
