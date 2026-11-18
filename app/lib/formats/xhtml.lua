@@ -29,26 +29,125 @@ end
 
 M.PROGRESS_BLOCKS = 500
 
--- Lista de blocos {text=string, heading=1..6|nil, anchors={id,...}|nil}.
+-- Contêineres que agrupam uma imagem e a sua legenda.
+local GROUP = { figure = true, div = true, section = true, aside = true }
+local NOTE_SYMBOLS = { ["*"] = true, ["**"] = true, ["***"] = true, ["†"] = true, ["‡"] = true, ["§"] = true,
+    ["††"] = true }
+
+-- Texto visível de uma chamada de nota: "1", "[12]", "(3)", "*", "†"…
+local function isNoteLabel(text)
+    if text:match("^[%[%(]?%d+[%]%)]?$") then return true end
+    return NOTE_SYMBOLS[text] == true
+end
+
+local function hasToken(value, token)
+    return value ~= nil and (" " .. lower(value) .. " "):find("[%s:]" .. token .. "[%s]") ~= nil
+end
+
+-- Classe de legenda: "caption", "credit" ou nil.
+local function captionKind(tagName, class, text)
+    local kind
+    local c = lower(class or "")
+    if c:find("credit", 1, true) or c:find("credito", 1, true) or c:find("crédito", 1, true) then
+        kind = "credit"
+    elseif tagName == "figcaption" or c:find("caption", 1, true) or c:find("legenda", 1, true) then
+        kind = "caption"
+    end
+    if kind == "caption" and (text:sub(1, 2) == "\194\169" or text:match("^%([cC]%)")) then kind = "credit" end
+    return kind
+end
+
+-- Posição logo depois do fechamento `</name>` correspondente (sem aninhamento da mesma tag), e o miolo.
+local closePatterns = {}
+local function closeOf(s, from, name)
+    local pattern = closePatterns[name]
+    if not pattern then
+        pattern = "</%s*" .. name:gsub("%a", function(c) return "[" .. c:lower() .. c:upper() .. "]" end)
+            :gsub("[%-:]", "%%%0") .. "%s*>"
+        closePatterns[name] = pattern
+    end
+    local cs, ce = find(s, pattern, from)
+    if not cs then return nil end
+    return ce + 1, sub(s, from, cs - 1)
+end
+
+local function number(v)
+    local n = v and tonumber(v)
+    if n and n > 0 then return math.floor(n) end
+    return nil
+end
+
+-- Lista de blocos {text, heading, anchors, parts, caption, group}.
+--   text: texto do bloco sem marcas; parts (só com marcas): textos e marcas
+--   {mark="page", label, source} / {mark="image", src, width, height, alt, figure} na ordem.
+-- opts.pageLabel(id) -> rótulo, origem: ids que são páginas (lista de páginas ou padrão de id).
 -- onProgress(fração do texto já lida) é chamado a cada PROGRESS_BLOCKS blocos (documentos enormes).
-function M.blocks(s, onProgress)
+function M.blocks(s, onProgress, opts)
+    opts = opts or {}
+    local pageLabel = opts.pageLabel
     local blocks = {}
-    local parts, np = {}, 0
+    local segs, cur, nc = {}, {}, 0
+    local hasMarks = false
     local heading = nil
     local anchors = nil
     local skipDepth, skipName = 0, nil
+    local groups, groupCount, figureDepth = {}, 0, 0
+    local blockTag, blockClass = nil, nil
+    local svgW, svgH
     local pos, len = 1, #s
 
+    local function pushText()
+        if nc > 0 then
+            segs[#segs + 1] = table.concat(cur, "", 1, nc)
+            nc = 0
+        end
+    end
+
+    local function addMark(m)
+        pushText()
+        segs[#segs + 1] = m
+        hasMarks = true
+    end
+
+    local function clean(raw) return normalize.text(normalize.decodeEntities(raw)) end
+
     local function flush()
-        if np > 0 then
-            local text = normalize.text(normalize.decodeEntities(table.concat(parts, "", 1, np)))
-            np = 0
-            if text ~= "" then
-                blocks[#blocks + 1] = { text = text, heading = heading, anchors = anchors }
-                anchors = nil
-                if onProgress and #blocks % M.PROGRESS_BLOCKS == 0 then onProgress(pos / (len + 1)) end
+        pushText()
+        if #segs == 0 then return end
+        local raw = {}
+        for _, seg in ipairs(segs) do
+            if type(seg) == "string" then raw[#raw + 1] = seg end
+        end
+        local text = clean(table.concat(raw))
+        local parts
+        if hasMarks then
+            parts = {}
+            for _, seg in ipairs(segs) do
+                if type(seg) == "string" then
+                    local t = clean(seg)
+                    if t ~= "" then parts[#parts + 1] = t end
+                else
+                    parts[#parts + 1] = seg
+                end
             end
         end
+        segs, hasMarks = {}, false
+        if text ~= "" or parts then
+            local group = groups[#groups]
+            blocks[#blocks + 1] = { text = text, heading = heading, anchors = anchors, parts = parts,
+                caption = text ~= "" and captionKind(blockTag, blockClass, text) or nil,
+                group = group and group.id or 0 }
+            anchors = nil
+            if onProgress and #blocks % M.PROGRESS_BLOCKS == 0 then onProgress(pos / (len + 1)) end
+        end
+    end
+
+    local function imageMark(tag, w, h)
+        local src = M.attr(tag, "src") or M.attr(tag, "xlink:href") or M.attr(tag, "href")
+        if not src or src == "" then return end
+        addMark({ mark = "image", src = src, width = number(M.attr(tag, "width")) or w,
+            height = number(M.attr(tag, "height")) or h, alt = clean(M.attr(tag, "alt") or ""),
+            figure = figureDepth > 0 })
     end
 
     while pos <= len do
@@ -56,8 +155,8 @@ function M.blocks(s, onProgress)
         if skipDepth == 0 then
             local stop = (lt or len + 1) - 1
             if stop >= pos then
-                np = np + 1
-                parts[np] = sub(s, pos, stop)
+                nc = nc + 1
+                cur[nc] = sub(s, pos, stop)
             end
         end
         if not lt then break end
@@ -68,8 +167,8 @@ function M.blocks(s, onProgress)
         elseif sub(s, lt, lt + 8) == "<![CDATA[" then
             local e = find(s, "]]>", lt + 9, true) or len + 1
             if skipDepth == 0 then
-                np = np + 1
-                parts[np] = (sub(s, lt + 9, e - 1):gsub("&", "&amp;"))
+                nc = nc + 1
+                cur[nc] = (sub(s, lt + 9, e - 1):gsub("&", "&amp;"))
             end
             pos = e + 3
         elseif second == "!" or second == "?" then
@@ -84,17 +183,74 @@ function M.blocks(s, onProgress)
             local name = lower(tag:match("^/?%s*([%w:_%-]+)") or "")
             name = name:gsub("^.*:", "")
             local selfClosing = sub(tag, -1) == "/"
+            local epubType = (not closing) and M.attr(tag, "epub:type") or nil
+            local role = (not closing) and M.attr(tag, "role") or nil
             if skipDepth > 0 then
                 if name == skipName and not selfClosing then
                     skipDepth = skipDepth + (closing and -1 or 1)
+                elseif skipName == "svg" and name == "image" and not closing then
+                    imageMark(tag, svgW, svgH)
                 end
             elseif SKIP[name] then
                 if not closing and not selfClosing then
                     flush()
                     skipDepth, skipName = 1, name
+                    if name == "svg" then svgW, svgH = number(M.attr(tag, "width")), number(M.attr(tag, "height")) end
                 end
-            else
+            elseif hasToken(epubType, "noteref") or role == "doc-noteref" then
+                -- chamada de nota marcada: some com o conteúdo
+                if not selfClosing then pos = closeOf(s, pos, name) or len + 1 end
+            elseif hasToken(epubType, "pagebreak") or role == "doc-pagebreak" then
                 if BLOCK[name] then flush() end
+                local inner = ""
+                if not selfClosing then
+                    local after, body = closeOf(s, pos, name)
+                    pos = after or len + 1
+                    inner = body and M.plainText(body) or ""
+                end
+                local label = M.attr(tag, "title") or M.attr(tag, "aria-label") or inner
+                label = clean(label or "")
+                if label ~= "" then addMark({ mark = "page", label = label, source = "quebra" }) end
+                local id = M.attr(tag, "id")
+                if id and id ~= "" then
+                    anchors = anchors or {}
+                    anchors[#anchors + 1] = id
+                end
+            elseif name == "a" and not closing and not selfClosing and (M.attr(tag, "href") or ""):find("#", 1, true)
+                and (function()
+                    local after, body = closeOf(s, pos, "a")
+                    if after and isNoteLabel(M.plainText(body)) then
+                        pos = after
+                        return true
+                    end
+                    return false
+                end)() then
+                -- chamada de nota por link ("1", "[12]", "*"): some
+            else
+                if BLOCK[name] then
+                    flush()
+                    if closing then
+                        blockTag, blockClass = nil, nil
+                    else
+                        blockTag, blockClass = name, M.attr(tag, "class")
+                    end
+                end
+                if GROUP[name] and not selfClosing then
+                    if closing then
+                        for k = #groups, 1, -1 do
+                            if groups[k].name == name then
+                                for _ = k, #groups do table.remove(groups) end
+                                break
+                            end
+                        end
+                    else
+                        groupCount = groupCount + 1
+                        groups[#groups + 1] = { name = name, id = groupCount }
+                    end
+                end
+                if name == "figure" and not selfClosing then
+                    figureDepth = math.max(0, figureDepth + (closing and -1 or 1))
+                end
                 local level = name:match("^h([1-6])$")
                 if level then heading = (not closing) and tonumber(level) or nil end
                 if not closing then
@@ -102,7 +258,11 @@ function M.blocks(s, onProgress)
                     if id and id ~= "" then
                         anchors = anchors or {}
                         anchors[#anchors + 1] = id
+                        local label, source
+                        if pageLabel then label, source = pageLabel(id) end
+                        if label then addMark({ mark = "page", label = label, source = source }) end
                     end
+                    if name == "img" then imageMark(tag) end
                 end
             end
         end

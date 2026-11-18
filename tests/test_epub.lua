@@ -40,6 +40,54 @@ return {
         T.eq(b[4].text, "quebra éç «x» &unknown;")
         T.eq(b[5].text, "fim")
     end,
+    ["xhtml: chamada de nota some e a palavra volta a terminar em ponto"] = function()
+        local b = xhtml.blocks([[<p>saga humana”.<a id="e1-back" href="n.xhtml#e1"><sup class="c">1</sup></a> Assim</p>]])
+        T.eq(b[1].text, "saga humana”. Assim")
+    end,
+    ["xhtml: notas com colchetes e noteref somem; sup sem link e link com palavras ficam"] = function()
+        T.eq(xhtml.blocks([[<p>dito<a href="#n12">[12]</a>.</p>]])[1].text, "dito.")
+        T.eq(xhtml.blocks([[<p>texto<a epub:type="noteref" href="#n">a</a> fim</p>]])[1].text, "texto fim")
+        T.eq(xhtml.blocks([[<p>texto<span role="doc-noteref">*</span> fim</p>]])[1].text, "texto fim")
+        T.eq(xhtml.blocks([[<p>10 m<sup>2</sup></p>]])[1].text, "10 m2")
+        T.eq(xhtml.blocks([[<p>veja <a href="c.xhtml#x">o capítulo 2</a></p>]])[1].text, "veja o capítulo 2")
+        T.eq(xhtml.blocks([[<p>ver <a href="c.xhtml">3</a></p>]])[1].text, "ver 3") -- sem "#": não é nota
+    end,
+    ["xhtml: âncora de página no meio da frase vira marca"] = function()
+        local b = xhtml.blocks([[<p>antes <a id="page_5" class="x"></a>depois</p>]], nil,
+            { pageLabel = function(id) if id == "page_5" then return "5", "id" end end })
+        T.eq(b[1].text, "antes depois")
+        T.eq(#b[1].parts, 3); T.eq(b[1].parts[1], "antes"); T.eq(b[1].parts[2].mark, "page")
+        T.eq(b[1].parts[2].label, "5"); T.eq(b[1].parts[2].source, "id"); T.eq(b[1].parts[3], "depois")
+        T.eq(b[1].anchors[1], "page_5")
+    end,
+    ["xhtml: pagebreak vira marca e o número some"] = function()
+        local b = xhtml.blocks([[<p>fim<span epub:type="pagebreak" title="2">2</span> começo <span role="doc-pagebreak">7</span></p>]])
+        T.eq(b[1].text, "fim começo")
+        T.eq(b[1].parts[2].label, "2"); T.eq(b[1].parts[2].source, "quebra"); T.eq(b[1].parts[4].label, "7")
+        local c = xhtml.blocks([[<span epub:type="pagebreak" id="pg1" title="1"/><p>Primeira.</p>]])
+        T.eq(c[1].text, ""); T.eq(c[1].parts[1].label, "1"); T.eq(c[2].text, "Primeira.")
+        local d = xhtml.blocks([[<div epub:type="pagebreak" aria-label="3">3</div><p>Terceira.</p>]])
+        T.eq(d[1].parts[1].label, "3"); T.eq(d[2].text, "Terceira.")
+    end,
+    ["xhtml: img e image dentro de svg viram marcas"] = function()
+        local b = xhtml.blocks([[<p class="image1"><img src="../Images/a.png" width="640" height="400" alt="x"/></p>
+            <svg width="500" height="700"><image xlink:href="b.png"/></svg>]])
+        T.eq(b[1].text, ""); T.eq(b[1].parts[1].mark, "image"); T.eq(b[1].parts[1].src, "../Images/a.png")
+        T.eq(b[1].parts[1].width, 640); T.eq(b[1].parts[1].height, 400); T.eq(b[1].parts[1].alt, "x")
+        T.eq(b[1].parts[1].figure, false)
+        T.eq(b[2].parts[1].src, "b.png"); T.eq(b[2].parts[1].width, 500); T.eq(b[2].parts[1].height, 700)
+    end,
+    ["xhtml: figure com figcaption e grupo do calibre com legenda e crédito"] = function()
+        local f = xhtml.blocks([[<figure><img src="f.png"/><figcaption>Legenda <em>x</em></figcaption></figure>]])
+        T.eq(f[1].parts[1].figure, true); T.eq(f[2].text, "Legenda x"); T.eq(f[2].caption, "caption")
+        T.eq(f[1].group, f[2].group)
+        local g = xhtml.blocks([[<div class="group"><p class="image1"><img src="c.png"/></p>
+            <p class="captiona">© Fulano</p><p class="caption">O imperador.</p></div><p>Texto.</p>]])
+        T.eq(g[2].caption, "credit"); T.eq(g[3].caption, "caption"); T.eq(g[4].caption, nil)
+        T.eq(g[1].group, g[3].group); T.ok(g[4].group ~= g[1].group)
+        T.eq(xhtml.blocks([[<p class="legenda-foto">Foto.</p>]])[1].caption, "caption")
+        T.eq(xhtml.blocks([[<p class="credito">Agência</p>]])[1].caption, "credit")
+    end,
     ["EPUB3: metadados, capítulos do nav e primeira palavra"] = function()
         local book = assert(parse("tests/fixtures/mini.epub"))
         T.eq(book.title, "Livro de Teste & Companhia")
