@@ -68,4 +68,22 @@ return {
         local grew = (collectgarbage("count") - before) / 1024
         T.ok(grew < 20, ("memória cresceu %.1f MB"):format(grew))
     end,
+    ["readHead: começo de entrada guardada e comprimida, e entrada inexistente"] = function()
+        local a = assert(zip.open("tests/fixtures/mini.epub"))
+        T.eq(a:readHead("mimetype", 5), "appli")                  -- método 0
+        local full = assert(a:read("OEBPS/content.opf"))           -- método 8
+        T.eq(a:readHead("OEBPS/content.opf", 40), full:sub(1, 40))
+        T.eq(a:readHead("OEBPS/content.opf", 10 ^ 7), full)
+        T.eq(a:readHead("nao/existe", 10), nil)
+        a:close()
+    end,
+    ["inflate.rawPrefix: corta a saída e aceita entrada truncada"] = function()
+        local a = assert(zip.open("tests/fixtures/mini.epub"))
+        local raw = a:rawCompressed(a.entries["OEBPS/content.opf"])
+        local full = inflate.raw(raw, 10)
+        T.eq(inflate.rawPrefix(raw, 30), full:sub(1, 30))
+        local part = inflate.rawPrefix(raw:sub(1, math.floor(#raw / 2)), 10 ^ 6)
+        T.ok(part and #part > 0 and full:sub(1, #part) == part, "prefixo da entrada truncada")
+        a:close()
+    end,
 }

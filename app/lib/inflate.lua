@@ -70,6 +70,36 @@ local function inflateLove(data)
     return result
 end
 
+-- Até `maxBytes` bytes de saída. Entrada truncada não é erro: devolve o que já saiu.
+local function inflatePrefixFfi(data, maxBytes)
+    local strm = ffi.new("lrsvp_z_stream[1]")
+    local rc = z.inflateInit2_(strm, -15, z.zlibVersion(), ffi.sizeof("lrsvp_z_stream"))
+    if rc ~= Z_OK then return nil, "zlib: inflateInit falhou (" .. rc .. ")" end
+    local input = ffi.cast("const unsigned char *", data)
+    strm[0].next_in = input
+    strm[0].avail_in = #data
+    local cap = math.max(maxBytes, 1)
+    local out = ffi.new("unsigned char[?]", cap)
+    strm[0].next_out = out
+    strm[0].avail_out = cap
+    rc = z.inflate(strm, Z_NO_FLUSH)
+    local produced = cap - strm[0].avail_out
+    z.inflateEnd(strm)
+    if rc ~= Z_OK and rc ~= Z_STREAM_END and rc ~= -5 then -- -5: Z_BUF_ERROR (sem progresso possível)
+        return nil, "dados comprimidos corrompidos (" .. rc .. ")"
+    end
+    local result = ffi.string(out, math.min(produced, maxBytes))
+    local _ = input
+    return result
+end
+
+function M.rawPrefix(compressed, maxBytes)
+    if z then return inflatePrefixFfi(compressed, maxBytes) end
+    local full, err = inflateLove(compressed)
+    if not full then return nil, err end
+    return full:sub(1, maxBytes)
+end
+
 M.backend = z and "zlib" or "love"
 
 -- Descomprime `compressed` (DEFLATE sem cabeçalho). `expectedSize` é só uma dica de tamanho.

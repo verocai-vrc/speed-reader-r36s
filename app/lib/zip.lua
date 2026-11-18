@@ -133,6 +133,33 @@ function Archive:read(name)
     return nil, "método de compressão não suportado (" .. entry.method .. ")"
 end
 
+-- Só o começo de uma entrada (até `maxBytes` bytes descomprimidos), sem ler a entrada inteira.
+function Archive:readHead(name, maxBytes)
+    local entry = self:find(name)
+    if not entry then return nil, "não existe no arquivo: " .. name end
+    if entry.flags % 2 == 1 then return nil, "entrada cifrada: " .. name end
+    if entry.method ~= 0 and entry.method ~= 8 then
+        return nil, "método de compressão não suportado (" .. entry.method .. ")"
+    end
+    local f = self.file
+    f:seek("set", entry.offset)
+    local header = f:read(30)
+    if not header or #header < 30 or sub(header, 1, 4) ~= "PK\3\4" then
+        return nil, "cabeçalho local inválido: " .. entry.name
+    end
+    f:seek("set", entry.offset + 30 + u16(header, 27) + u16(header, 29))
+    if entry.method == 0 then
+        local n = math.min(entry.usize, maxBytes)
+        if n == 0 then return "" end
+        return f:read(n) or ""
+    end
+    local n = math.min(entry.csize, maxBytes + 4096)
+    if n == 0 then return "" end
+    local data = f:read(n)
+    if not data then return nil, "entrada truncada: " .. entry.name end
+    return inflate.rawPrefix(data, maxBytes)
+end
+
 function Archive:close()
     if self.file then
         self.file:close()
