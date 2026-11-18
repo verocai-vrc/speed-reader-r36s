@@ -1,8 +1,10 @@
 local session = require("session")
 local bookbuilder = require("bookbuilder")
 
-local function cfg(wpm)
-    return { wpm = wpm or 300, longWordDelayMs = 200, complexWordDelayMs = 200, punctuationDelayMs = 200 }
+local function cfg(wpm, extra)
+    local c = { wpm = wpm or 300, longWordDelayMs = 200, complexWordDelayMs = 200, punctuationDelayMs = 200 }
+    for k, v in pairs(extra or {}) do c[k] = v end
+    return c
 end
 
 local function make(paragraphs, chapters)
@@ -14,7 +16,66 @@ local function make(paragraphs, chapters)
     return b:build({ title = "t" })
 end
 
+-- Um parágrafo com uma página impressa começando em cada posição de `firsts`.
+local function withPages(text, firsts)
+    local b = bookbuilder.new()
+    b:paragraph(text)
+    local book = b:build({ title = "t" })
+    book.pages = {}
+    for k, f in ipairs(firsts) do book.pages[k] = { first = f, label = tostring(k), kind = "impressa" } end
+    return book
+end
+
+-- Um parágrafo com uma imagem antes de cada posição de `ats` (#words + 1: depois da última palavra).
+local function withImages(text, ats)
+    local b = bookbuilder.new()
+    b:paragraph(text)
+    local book = b:build({ title = "t" })
+    book.images = {}
+    for k, at in ipairs(ats) do book.images[k] = { at = at, path = "img" .. k .. ".png", caption = "", credit = "" } end
+    book:numberImages()
+    return book
+end
+
 return {
+    ["página: a pausa entra só na virada, ao avançar"] = function()
+        local book = withPages("a b c d", { 1, 3 })      -- páginas começam nas palavras 1 e 3
+        local s = session.new(book, cfg(300, { pageDelayMs = 300 }), 1)
+        s:play(0); s:update(200); T.eq(s:index(), 2)
+        s:update(699); T.eq(s:index(), 2)                 -- 200 + 300
+        s:update(700); T.eq(s:index(), 3)
+        local page, at = s:lastPageTurn(); T.eq(page.label, "2"); T.eq(at, 700)
+    end,
+    ["página: desligada não pausa nem avisa; salto não avisa"] = function()
+        local s = session.new(withPages("a b c d", { 1, 3 }), cfg(300, { pageDelayMs = 0 }), 1)
+        s:play(0); s:update(200); s:update(400); T.eq(s:index(), 3); T.eq(s:lastPageTurn(), nil)
+        local s2 = session.new(withPages("a b c d", { 1, 3 }), cfg(300, { pageDelayMs = 300 }), 1)
+        s2:seek(3); T.eq(s2:lastPageTurn(), nil)
+    end,
+    ["imagem: para depois da palavra anterior e continua dela"] = function()
+        local s = session.new(withImages("a b c d", { 3 }), cfg(300, { showImages = true }), 1)
+        s:play(0); s:update(200); s:update(400)
+        T.eq(s:index(), 2); T.ok(not s:playing()); T.eq(s:takeImageStop(), 3); T.eq(s:takeImageStop(), nil)
+        s:continueAfterImages(3, 500); T.eq(s:index(), 3); T.ok(s:playing())
+    end,
+    ["imagem: desligada não para; imagem no fim e no começo"] = function()
+        local off = session.new(withImages("a b c", { 3 }), cfg(300, { showImages = false }), 1)
+        off:play(0); off:update(200); off:update(400); T.eq(off:index(), 3)
+        local fim = session.new(withImages("a b", { 3 }), cfg(300, { showImages = true }), 1)
+        fim:play(0); fim:update(200); fim:update(400)
+        T.eq(fim:takeImageStop(), 3); T.ok(not fim:atEnd())
+        fim:continueAfterImages(3, 500); T.ok(fim:atEnd())
+        local ini = session.new(withImages("a b", { 1 }), cfg(300, { showImages = true }), 1)
+        ini:play(0); T.ok(not ini:playing()); T.eq(ini:takeImageStop(), 1)
+        ini:continueAfterImages(1, 10); T.ok(ini:playing()); T.eq(ini:takeImageStop(), nil)
+    end,
+    ["TXT: páginas virtuais também pausam"] = function() -- Review Focus 5
+        local book = require("formats.txt").parse(string.rep("Uma frase com exatamente sete palavras aqui. ", 100), "x.txt")
+        book:ensureVirtualPages()
+        T.eq(#book.pages, 3); T.eq(#book.images, 0); T.eq(book.pages[2].first, 302)
+        local s = session.new(book, cfg(300, { pageDelayMs = 300 }), 301)
+        T.eq(s:duration(), require("pacing").wordDurationMs(book.words[301], book.words[302], s.cfg) + 300)
+    end,
     ["avança no ritmo do Nano"] = function()
         local s = session.new(make({ "a b c" }), cfg(), 1)
         s:play(0)

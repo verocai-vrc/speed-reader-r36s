@@ -15,6 +15,8 @@ M.DEFAULT_CONFIG = {
     -- como o Nano: pausa no fim da frase, palavras vizinhas ao pausar, informações só com pausa
     pauseMode = "frase", phantomWords = true, footer = "porcentagem",
     showChapter = "pausado", showProgress = "pausado", showStatus = "sempre", guides = "discretas",
+    -- pausa curta ao virar a página e parada nas imagens do livro
+    pageDelayMs = 300, showImages = true,
 }
 
 local function escape(s)
