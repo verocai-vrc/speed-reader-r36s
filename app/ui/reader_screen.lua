@@ -1,6 +1,7 @@
 -- Leitura RSVP: uma palavra por vez, com o centro da letra de foco na âncora.
 local draw = require("draw")
 local pacing = require("pacing")
+local paging = require("paging")
 local relocate = require("relocate")
 local session = require("session")
 local storelib = require("store")
@@ -15,6 +16,7 @@ M.WORD_CENTER_Y = 228
 M.BATTERY_FILE = "/sys/class/power_supply/battery/capacity"
 M.BATTERY_EVERY_MS = 30000
 M.WPM_FEEDBACK_MS = 1500
+M.PAGE_NOTICE_MS = 1500
 
 function M.new(item, book)
     return setmetatable({ item = item, book = book }, M)
@@ -60,7 +62,22 @@ end
 function M:update(now)
     local s = self.session
     s:update(now)
+    local at = s:takeImageStop()
+    if at then
+        -- a leitura parou antes das imagens: grava a palavra anterior e mostra as imagens
+        self:save(now)
+        self.app:push(require("image_screen").new({ images = self.book:imagesAt(at), total = #self.book.images,
+            bookPath = self.item.path, onDone = function() s:continueAfterImages(at, self.ctx.now()) end }))
+        return
+    end
     if s:shouldSave(now) then self:save(now) end
+end
+
+-- Rótulo da página em que a leitura entrou há menos de 1,5 s ("p. 89", "~p. 12"), ou nil.
+function M.pageNotice(s, now)
+    local page, at = s:lastPageTurn()
+    if page and now - at < M.PAGE_NOTICE_MS then return paging.label(page) end
+    return nil
 end
 
 function M:button(name, rep, now)
@@ -174,18 +191,21 @@ function M:drawTop(t, now, playing)
     end
 end
 
-function M:drawBottom(t, playing)
+function M:drawBottom(t, playing, now)
     local s, cfg = self.session, self.ctx.cfg
     local f = draw.ui(16)
     local y = draw.H - 32
     local textW = 0
+    local notice = M.pageNotice(s, now)
     if M.visible(cfg.showProgress, playing) then
-        local text = M.footerText(cfg, s)
+        local text = notice or M.footerText(cfg, s)
         textW = f:getWidth(text)
         draw.print(f, text, draw.W - draw.MARGIN - textW, y, t.subtle)
         local bx = draw.MARGIN + (playing and 0 or (f:getWidth("1000 ppm") + 16))
         local bw = draw.W - draw.MARGIN - textW - 16 - bx
         draw.progressBar(bx, y + f:getHeight() / 2 - 1, bw, 3, s:progress(), t)
+    elseif notice then -- o aviso de página aparece mesmo com o progresso oculto
+        draw.print(f, notice, draw.W - draw.MARGIN - f:getWidth(notice), y, t.subtle)
     end
     if not playing then draw.print(f, cfg.wpm .. " ppm", draw.MARGIN, y, t.subtle) end
 end
@@ -267,7 +287,7 @@ function M:draw()
         draw.hints({ { "A", "ler" }, { "X", "página" }, { "Y", "capítulos" }, { "Start", "ajustes" },
             { "B", M.backLabel(self.ctx) } }, t, draw.H - 70)
     end
-    self:drawBottom(t, playing)
+    self:drawBottom(t, playing, now)
 end
 
 return M

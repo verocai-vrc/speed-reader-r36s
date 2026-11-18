@@ -1,4 +1,5 @@
--- Visão de página: o parágrafo com a palavra atual em destaque. ←/→ troca de parágrafo, A lê dali.
+-- Visão de página: o parágrafo com a palavra atual em destaque. ←/→ troca de parágrafo, A lê dali, Y mostra as
+-- imagens do parágrafo (marcadas com um ícone no lugar delas).
 local draw = require("draw")
 
 local M = {}
@@ -6,6 +7,7 @@ M.__index = M
 M.FONT_SIZE = 24
 M.TOP, M.BOTTOM = 68, 410
 M.WINDOW = 1500 -- palavras desenhadas no máximo de um parágrafo enorme
+M.ICON_W, M.ICON_H = 24, 18
 
 function M.new(reader)
     return setmetatable({ reader = reader, book = reader.book }, M)
@@ -28,22 +30,37 @@ function M:show(p)
         first, last = from, math.min(last, from + M.WINDOW - 1)
     end
     self.first, self.last = first, last
+    -- imagens do trecho; as que ficam depois da última palavra do livro entram no último parágrafo
+    local images, iconAt = {}, {}
+    local lastAt = last == self.book:count() and last + 1 or last
+    for _, im in ipairs(self.book.images) do
+        if im.at >= first and im.at <= lastAt then
+            images[#images + 1] = im
+            iconAt[im.at] = true
+        end
+    end
+    self.images = images
     local font = draw.font(self.ctx.cfg.font, M.FONT_SIZE)
     local space = font:getWidth(" ")
     local maxW = draw.W - 2 * draw.MARGIN
     local lines, line, x = {}, {}, 0
     local hlLine
-    for i = first, last do
-        local w = self.book.words[i]
-        local ww = font:getWidth(w)
+    local function place(item, ww)
         if x > 0 and x + ww > maxW then
             lines[#lines + 1] = line
             line, x = {}, 0
         end
-        line[#line + 1] = { i = i, text = w, x = x }
-        if i == hl then hlLine = #lines + 1 end
+        item.x = x
+        line[#line + 1] = item
         x = x + ww + space
     end
+    for i = first, last do
+        if iconAt[i] then place({ icon = true }, M.ICON_W) end
+        local w = self.book.words[i]
+        place({ i = i, text = w }, font:getWidth(w))
+        if i == hl then hlLine = #lines + 1 end
+    end
+    if iconAt[last + 1] then place({ icon = true }, M.ICON_W) end
     if #line > 0 then lines[#lines + 1] = line end
     self.lines, self.font = lines, font
     self.lineH = math.floor(font:getHeight() * 1.5)
@@ -72,8 +89,22 @@ function M:button(name)
         s:seek(target)
         self.app:pop()
         s:play(self.ctx.now())
+    elseif name == "y" and #self.images > 0 then
+        -- A e B na tela de imagem voltam para cá; a leitura não anda
+        self.app:push(require("image_screen").new({ images = self.images, total = #self.book.images,
+            bookPath = self.reader.item.path, onDone = function() end }))
     elseif name == "b" then self.app:pop()
     end
+end
+
+-- Ícone de imagem desenhado com formas (as fontes não têm o glifo): moldura, montanhas e sol.
+local function imageIcon(x, y, w, h, color)
+    draw.color(color)
+    love.graphics.setLineWidth(2)
+    love.graphics.rectangle("line", x, y, w, h, 3, 3)
+    love.graphics.polygon("fill", x + 3, y + h - 3, x + w * 0.38, y + h * 0.42, x + w * 0.66, y + h - 3)
+    love.graphics.polygon("fill", x + w * 0.5, y + h - 3, x + w * 0.72, y + h * 0.58, x + w - 3, y + h - 3)
+    love.graphics.circle("fill", x + w * 0.74, y + h * 0.3, h * 0.12)
 end
 
 function M:draw()
@@ -89,14 +120,16 @@ function M:draw()
         local y = M.TOP + k * self.lineH
         for _, w in ipairs(line) do
             local x = draw.MARGIN + w.x
-            if w.i == self.highlight then
+            if w.icon then
+                imageIcon(x, y + (self.font:getHeight() - M.ICON_H) / 2, M.ICON_W, M.ICON_H, t.accent)
+            elseif w.i == self.highlight then
                 draw.color(t.surfaceActive)
                 love.graphics.rectangle("fill", x - 4, y - 2, self.font:getWidth(w.text) + 8, self.font:getHeight() + 4, 4, 4)
                 draw.color(t.accent)
             else
                 draw.color(t.foreground)
             end
-            love.graphics.print(w.text, x, y)
+            if not w.icon then love.graphics.print(w.text, x, y) end
         end
     end
     if #self.lines > self.visible then
@@ -108,7 +141,10 @@ function M:draw()
         draw.color(t.subtle)
         love.graphics.rectangle("fill", draw.W - 8, thumbY, 3, thumbH)
     end
-    draw.hints({ { "A", "ler daqui" }, { "lr", "parágrafo" }, { "ud", "rolar" }, { "B", "voltar" } }, t)
+    local hints = { { "A", "ler daqui" }, { "lr", "parágrafo" }, { "ud", "rolar" } }
+    if #self.images > 0 then hints[#hints + 1] = { "Y", "imagem" } end
+    hints[#hints + 1] = { "B", "voltar" }
+    draw.hints(hints, t)
 end
 
 return M

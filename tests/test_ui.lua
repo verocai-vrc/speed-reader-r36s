@@ -22,7 +22,71 @@ local function reader()
     return { book = book, session = session.new(book, cfg, 4) }, cfg
 end
 
+-- Leitor de "a b c d" com uma imagem antes da palavra `at`; anota as telas empurradas e o progresso gravado.
+local function readerWithImageAt(at)
+    local b = bookbuilder.new()
+    b:paragraph("a b c d")
+    local book = b:build({ title = "T" })
+    book.images = { { at = at, path = "OEBPS/f.png", caption = "", credit = "" } }
+    book:numberImages()
+    local cfg = {}
+    for k, v in pairs(store.DEFAULT_CONFIG) do cfg[k] = v end
+    local pushed, saved = {}, {}
+    local r = require("reader_screen").new({ path = "x.epub", rel = "x.epub", key = "k", title = "X" }, book)
+    r.ctx = { cfg = cfg, now = function() return 0 end, theme = function() return {} end, store = {
+        loadProgress = function() return nil end,
+        saveProgress = function(_, _, p) saved[#saved + 1] = p end,
+        saveConfig = function() end,
+    } }
+    r.app = { push = function(_, scr) pushed[#pushed + 1] = scr end, pop = function() end }
+    r:enter()
+    return r, pushed, saved
+end
+
+local function fakeSession(turn)
+    return { lastPageTurn = function() return turn.page, turn.at end }
+end
+
+local function row(label)
+    for _, r in ipairs(require("settings_screen").ROWS) do if r.label == label then return r end end
+end
+
 return {
+    ["leitura: parada na imagem abre a tela e A no fim continua da palavra seguinte"] = function()
+        local r, pushed = readerWithImageAt(3)            -- livro "a b c d", imagem em 3
+        r.session:play(0); r:update(200); r:update(400)
+        T.eq(pushed[1].opts.images[1].n, 1)
+        pushed[1].opts.onDone("fim")
+        T.eq(r.session:index(), 3); T.ok(r.session:playing())
+    end,
+    ["leitura: sair com a tela de imagem aberta grava a palavra antes dela"] = function() -- Review Focus 2
+        local r, _, saved = readerWithImageAt(3)
+        r.session:play(0); r:update(200); r:update(400)
+        r:cover()
+        T.eq(saved[#saved].index, 2); T.eq(saved[#saved].cacheVersion, 2)
+    end,
+    ["leitura: aviso de página por 1,5 s"] = function()
+        local Reader = require("reader_screen")
+        local s = fakeSession({ page = { label = "89", kind = "impressa" }, at = 1000 })
+        T.eq(Reader.pageNotice(s, 2499), "p. 89"); T.eq(Reader.pageNotice(s, 2500), nil)
+    end,
+    ["ajustes: mostrar imagens e pausa na virada de página"] = function()
+        local cfg = { showImages = true, pageDelayMs = 300 }
+        local img, page = row("Mostrar imagens"), row("Pausa na virada de página")
+        img.change(cfg, 1); T.eq(cfg.showImages, false); T.eq(img.value(cfg), "Não")
+        page.change(cfg, 1); T.eq(cfg.pageDelayMs, 350)
+        cfg.pageDelayMs = 0; T.eq(page.value(cfg), "Desligada"); page.change(cfg, -1); T.eq(cfg.pageDelayMs, 0)
+        cfg.pageDelayMs = 1000; page.change(cfg, 1); T.eq(cfg.pageDelayMs, 1000)
+    end,
+    ["página: Y abre a imagem do parágrafo e a leitura não anda"] = function()
+        local r, pushed = readerWithImageAt(3)
+        local s = require("page_screen").new(r)
+        s.app = { push = function(_, scr) pushed[#pushed + 1] = scr end, pop = function() end }
+        s.ctx = r.ctx; s:enter()
+        T.eq(#s.images, 1); s:button("y")
+        pushed[#pushed].opts.onDone("fim")
+        T.eq(r.session:index(), 1); T.ok(not r.session:playing())
+    end,
     ["imagem: ajuste, centro e contador"] = function()
         local Img = require("image_screen")
         T.eq(Img.fitScale(1000, 500, 600, 300), 0.6)

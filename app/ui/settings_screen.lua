@@ -66,6 +66,11 @@ M.ROWS = {
     delayRow("Pausa na pontuação", "punctuationDelayMs"),
     delayRow("Palavras longas", "longWordDelayMs"),
     delayRow("Palavras complexas", "complexWordDelayMs"),
+    { label = "Mostrar imagens", value = function(cfg) return cfg.showImages and "Sim" or "Não" end,
+        change = function(cfg) cfg.showImages = not cfg.showImages end },
+    { label = "Pausa na virada de página",
+        value = function(cfg) return cfg.pageDelayMs == 0 and "Desligada" or (cfg.pageDelayMs .. " ms") end,
+        change = function(cfg, dir) cfg.pageDelayMs = step(cfg.pageDelayMs, dir, 50, 0, 1000) end },
     { label = "Remover sistema Livros", action = "remover" },
 }
 
