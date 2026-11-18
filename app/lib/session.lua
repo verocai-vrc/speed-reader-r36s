@@ -30,12 +30,13 @@ function S:duration()
     local c = self.cfg
     local pageDelay = c.pageDelayMs or 0
     local key = self.i .. ":" .. c.wpm .. ":" .. c.longWordDelayMs .. ":" .. c.complexWordDelayMs .. ":"
-        .. c.punctuationDelayMs .. ":" .. pageDelay
+        .. c.punctuationDelayMs .. ":" .. pageDelay .. ":" .. tostring(c.showImages)
     if self.durationKey ~= key then
         self.durationKey = key
         local d = pacing.wordDurationMs(self.book.words[self.i], self.book.words[self.i + 1], c)
         local k = self.book:pageStartsAt(self.i + 1)
-        if k and k > 1 then d = d + pageDelay end
+        -- se a página nova começa com imagens, a parada nelas já é a pausa
+        if k and k > 1 and not self:hasImagesAt(self.i + 1) then d = d + pageDelay end
         self.durationValue = d
     end
     return self.durationValue
@@ -63,6 +64,9 @@ function S:continueAfterImages(at, now)
     if at <= self.n then
         self:seek(at)
         self:play(now)
+        -- as imagens ficavam na virada de página: o aviso aparece ao voltar a ler
+        local k = (self.cfg.pageDelayMs or 0) > 0 and self.book:pageStartsAt(at)
+        if k and k > 1 then self.pageTurn = { page = self.book.pages[k], at = now } end
     else
         self.endImagesShown = true
         self.endReached = true

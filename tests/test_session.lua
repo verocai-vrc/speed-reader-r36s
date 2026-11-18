@@ -52,6 +52,16 @@ return {
         local s2 = session.new(withPages("a b c d", { 1, 3 }), cfg(300, { pageDelayMs = 300 }), 1)
         s2:seek(3); T.eq(s2:lastPageTurn(), nil)
     end,
+    ["imagem no começo da página: sem pausa de página antes, aviso depois"] = function()
+        local book = withPages("a b c d", { 1, 3 })
+        book.images = { { at = 3, path = "i.png", caption = "", credit = "" } }
+        book:numberImages()
+        local s = session.new(book, cfg(300, { pageDelayMs = 300, showImages = true }), 1)
+        s:play(0); s:update(200); T.eq(s:index(), 2)
+        s:update(400); T.eq(s:takeImageStop(), 3) -- a imagem já é a pausa: sem os 300 ms antes dela
+        s:continueAfterImages(3, 1000)
+        local page, at = s:lastPageTurn(); T.eq(page and page.label, "2"); T.eq(at, 1000)
+    end,
     ["imagem: para depois da palavra anterior e continua dela"] = function()
         local s = session.new(withImages("a b c d", { 3 }), cfg(300, { showImages = true }), 1)
         s:play(0); s:update(200); s:update(400)
