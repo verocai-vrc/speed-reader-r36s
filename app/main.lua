@@ -26,11 +26,16 @@ local function run(cmd)
     return r == 0 or r == true
 end
 
+-- "a,wait:300,x:down,wait:500,x:up": botão (apertar e soltar), espera em ms, só apertar, só soltar.
 local function parseActions(spec)
     local list = {}
     for token in (spec or ""):gmatch("[^,%s]+") do
         local ms = token:match("^wait:(%d+)$")
-        list[#list + 1] = ms and { wait = tonumber(ms) } or { button = token }
+        local name, edge = token:match("^(.-):(%a+)$")
+        if ms then list[#list + 1] = { wait = tonumber(ms) }
+        elseif edge == "down" then list[#list + 1] = { button = name }
+        elseif edge == "up" then list[#list + 1] = { release = name }
+        else list[#list + 1] = { button = token, release = token } end
     end
     return list
 end
@@ -81,7 +86,8 @@ local function runActions(t)
         if a.wait then
             nextActionAt = t + a.wait
         else
-            app:button(a.button, false, t)
+            if a.button then app:button(a.button, false, t) end
+            if a.release then app:release(a.release, t) end
             nextActionAt = t + 120
         end
     end

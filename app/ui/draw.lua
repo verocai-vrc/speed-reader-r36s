@@ -212,10 +212,12 @@ function M.toast(text, theme)
     M.print(f, text, x + 18, y + 7, theme.foreground)
 end
 
--- Ponto de nota no alto, à direita de uma palavra de altura h que termina em x.
+-- Ponto de nota no alto, à direita de uma palavra de altura h que termina em x; ocupa noteDotW(h) px.
+local function dotR(h) return math.max(3, h * 0.07) end
+function M.noteDotW(h) return 2 * dotR(h) + 4 end
 function M.noteDot(x, y, h, theme)
     M.color(theme.accent)
-    love.graphics.circle("fill", x + 4 + math.max(3, h * 0.07), y + h * 0.28, math.max(3, h * 0.07))
+    love.graphics.circle("fill", x + 2 + dotR(h), y + h * 0.28, dotR(h))
 end
 
 -- Quebra `text` em linhas que cabem em `w`.

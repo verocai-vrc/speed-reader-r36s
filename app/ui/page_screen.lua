@@ -9,8 +9,9 @@ M.TOP, M.BOTTOM = 68, 410
 M.WINDOW = 1500 -- palavras desenhadas no máximo de um parágrafo enorme
 M.ICON_W, M.ICON_H = 24, 18
 
-function M.new(reader)
-    return setmetatable({ reader = reader, book = reader.book }, M)
+-- opts.peek: desenhada por cima da leitura enquanto X está segurado (sem botões próprios).
+function M.new(reader, opts)
+    return setmetatable({ reader = reader, book = reader.book, peek = opts and opts.peek }, M)
 end
 
 function M:enter()
@@ -59,7 +60,7 @@ function M:show(p)
     for i = first, last do
         if iconAt[i] then place({ icon = true }, M.ICON_W) end
         local w = self.book.words[i]
-        place({ i = i, text = w }, font:getWidth(w))
+        place({ i = i, text = w }, font:getWidth(w) + (self.noteAt[i] and draw.noteDotW(font:getHeight()) or 0))
         if i == hl then hlLine = #lines + 1 end
     end
     if iconAt[last + 1] then place({ icon = true }, M.ICON_W) end
@@ -156,6 +157,10 @@ function M:draw()
         love.graphics.rectangle("fill", draw.W - 8, M.TOP, 3, trackH)
         draw.color(t.subtle)
         love.graphics.rectangle("fill", draw.W - 8, thumbY, 3, thumbH)
+    end
+    if self.peek then
+        draw.hints({ { "X", "solte para voltar" } }, t)
+        return
     end
     local hints = { { "A", "ler daqui" }, { "lr", "parágrafo" }, { "ud", "rolar" } }
     if #self.images > 0 then hints[#hints + 1] = { "Y", "imagem" } end

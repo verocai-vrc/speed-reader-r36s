@@ -23,13 +23,14 @@ local function reader()
 end
 
 -- Tela de leitura do livro `book`; anota as telas empurradas e o progresso gravado.
-local function readerFor(book)
+local function readerFor(book, progress, overrides)
     local cfg = {}
     for k, v in pairs(store.DEFAULT_CONFIG) do cfg[k] = v end
+    for k, v in pairs(overrides or {}) do cfg[k] = v end
     local pushed, saved = {}, {}
     local r = require("reader_screen").new({ path = "x.epub", rel = "x.epub", key = "k", title = "X" }, book)
     r.ctx = { cfg = cfg, now = function() return 0 end, theme = function() return {} end, store = {
-        loadProgress = function() return nil end,
+        loadProgress = function() return progress end,
         saveProgress = function(_, _, p) saved[#saved + 1] = p end,
         saveConfig = function() end,
     } }
@@ -63,6 +64,53 @@ local function row(label)
 end
 
 return {
+    ["leitura: toque em X abre a página ao soltar"] = function()
+        local r, pushed = readerFor(sentences())
+        r:button("x", false, 100)
+        T.eq(#pushed, 0)
+        r:update(200)
+        r:release("x", 300)
+        T.eq(#pushed, 1); T.eq(pushed[1].reader, r); T.ok(not r.peeking)
+    end,
+    ["leitura: segurar X espia, soltar volta a ler"] = function()
+        local r, pushed = readerFor(sentences())
+        r.session:play(0)
+        r:button("x", false, 100)
+        r:update(460)
+        T.ok(r.peeking); T.ok(not r.session:playing())
+        r:release("x", 600)
+        T.ok(not r.peeking); T.ok(r.session:playing()); T.eq(#pushed, 0)
+    end,
+    ["leitura: espiar com a leitura parada não começa a ler"] = function()
+        local r, pushed = readerFor(sentences())
+        r:button("x", false, 100)
+        r:update(500); T.ok(r.peeking)
+        r:release("x", 600)
+        T.ok(not r.peeking); T.ok(not r.session:playing()); T.eq(#pushed, 0)
+    end,
+    ["leitura: segurar A lê só enquanto apertado"] = function()
+        local r = readerFor(sentences(), nil, { aButton = "segurar" })
+        r:button("a", false, 0); T.ok(r.session:playing())
+        r:release("a", 100); T.ok(not r.session:playing()); T.eq(r.session:pausePending(), nil)
+    end,
+    ["leitura: contexto é a frase anterior"] = function()
+        local Reader = require("reader_screen")
+        local book = sentences()
+        T.eq(Reader.contextText(book, 5), "Três quatro.")
+        T.eq(Reader.contextText(book, 6), "Três quatro.")
+        T.eq(Reader.contextText(book, 2), "")
+    end,
+    ["leitura: ao abrir, volta ao início da frase salva (com contexto ligado)"] = function()
+        local p = { index = 4, wpm = 300, count = 8, cacheVersion = store.CACHE_VERSION }
+        T.eq(readerFor(sentences(), p).session:index(), 3)
+        T.eq(readerFor(sentences(), p, { resumeContext = false }).session:index(), 4)
+    end,
+    ["leitura: linha do cartão de capítulo"] = function()
+        local Reader = require("reader_screen")
+        T.eq(Reader.cardLine(4, 22, 22 * 60000), "Capítulo 4 de 22 · 22 min")
+        T.eq(Reader.cardLine(2, 3, 30000), "Capítulo 2 de 3 · 1 min")
+        T.eq(Reader.cardLine(2, 3, 65 * 60000), "Capítulo 2 de 3 · 1h05")
+    end,
     ["leitura: palavra longa demais vira pedaços que cabem, com hífen"] = function()
         local Reader = require("reader_screen")
         local font = require("draw").font("literata", 48) -- fonte falsa: 10 px por byte

@@ -18,6 +18,9 @@ M.BATTERY_EVERY_MS = 30000
 M.WPM_FEEDBACK_MS = 1500
 M.PAGE_NOTICE_MS = 1500
 M.TOAST_MS = 1500
+M.PEEK_MS = 350 -- segurar X por mais que isso espia o parágrafo em vez de abrir a página
+M.CONTEXT_FONT = 22
+M.CONTEXT_MAX_WORDS = 80
 
 function M.new(item, book)
     return setmetatable({ item = item, book = book }, M)
@@ -33,6 +36,7 @@ function M:enter()
         index = relocate.index(self.item.oldWords, p.index, p.count, self.book)
     end
     self.item.oldWords = nil
+    if cfg.resumeContext then index = self.book:sentenceStart(index) end -- retoma do começo da frase
     self.session = session.new(self.book, cfg, index)
     cfg.lastBook = self.item.rel
     store:saveConfig(cfg)
@@ -56,12 +60,22 @@ end
 
 -- Outra tela entrou por cima: pausa e grava.
 function M:cover()
+    self.xDownAt, self.peeking, self.peekView = nil, false, nil
     self.session:pause()
     self:save(self.ctx.now())
 end
 
 function M:update(now)
     local s = self.session
+    if self.xDownAt and not self.peeking and now - self.xDownAt >= M.PEEK_MS then
+        -- X segurado: pausa e mostra o parágrafo por cima até soltar
+        self.peeking = true
+        s:pause(now)
+        local view = require("page_screen").new(self, { peek = true })
+        view.ctx = self.ctx
+        view:enter()
+        self.peekView = view
+    end
     s:update(now)
     local at = s:takeImageStop()
     if at then
@@ -148,7 +162,9 @@ end
 function M:button(name, rep, now)
     local s, cfg = self.session, self.ctx.cfg
     if name == "a" then
-        if s:playing() then s:requestPause(now, cfg.pauseMode) else s:play(now) end
+        if cfg.aButton == "segurar" then
+            if not rep and not s:playing() then s:play(now) end
+        elseif s:playing() then s:requestPause(now, cfg.pauseMode) else s:play(now) end
     elseif name == "up" or name == "down" then
         s:adjustWpm(name == "up" and 1 or -1)
         self.wpmUntil = now + M.WPM_FEEDBACK_MS
@@ -158,7 +174,7 @@ function M:button(name, rep, now)
     elseif name == "r1" then s:paragraph(1)
     elseif name == "l2" then s:chapter(-1)
     elseif name == "r2" then s:chapter(1)
-    elseif name == "x" and not rep then self.app:push(require("page_screen").new(self))
+    elseif name == "x" and not rep then self.xDownAt, self.xWasPlaying = now, s:playing()
     elseif name == "y" and not rep then
         if #self.book.chapters == 0 then
             self.app:push(require("message_screen").new("Este livro não tem capítulos marcados."))
@@ -176,6 +192,38 @@ function M:button(name, rep, now)
     elseif name == "start" then self.app:push(require("settings_screen").new())
     elseif name == "b" then self.app:pop()
     end
+end
+
+-- Soltar: o toque em X abre a página; soltar X depois de espiar volta (e continua, se lia); no modo
+-- "Segurar para ler", soltar A pausa na hora.
+function M:release(name, now)
+    local s = self.session
+    if name == "a" and self.ctx.cfg.aButton == "segurar" then
+        if s:playing() then s:pause(now) end
+    elseif name == "x" and self.xDownAt then
+        self.xDownAt = nil
+        if self.peeking then
+            self.peeking, self.peekView = false, nil
+            if self.xWasPlaying then s:play(now) end
+        else
+            self.app:push(require("page_screen").new(self))
+        end
+    end
+end
+
+-- Texto da frase anterior à da palavra i (o contexto mostrado ao retomar), ou "".
+function M.contextText(book, i)
+    local start = book:sentenceStart(i)
+    if start <= 1 then return "" end
+    local prev = math.max(book:sentenceStart(start - 1), start - M.CONTEXT_MAX_WORDS)
+    return table.concat(book.words, " ", prev, start - 1)
+end
+
+-- "Capítulo 4 de 22 · 22 min": o tempo do capítulo no ppm atual.
+function M.cardLine(c, total, ms)
+    local minutes = math.max(1, math.ceil(ms / 60000))
+    local t = minutes >= 60 and string.format("%dh%02d", math.floor(minutes / 60), minutes % 60) or (minutes .. " min")
+    return string.format("Capítulo %d de %d · %s", c, total, t)
 end
 
 -- ===== desenho =====
@@ -309,6 +357,40 @@ function M:phantoms(font, x, w)
     return table.concat(before, " "), table.concat(after, " "), space
 end
 
+-- Cartão de capítulo no lugar da palavra: o título (até 3 linhas) e "Capítulo 4 de 22 · 22 min".
+function M:drawCard(t, c, cy)
+    local cfg, s = self.ctx.cfg, self.session
+    local chapter = self.book.chapters[c]
+    local f = draw.font(cfg.font, math.min(cfg.fontSize, 40))
+    local w = draw.W - 2 * draw.MARGIN - 40
+    local lines = draw.wrap(f, chapter.title ~= "" and chapter.title or ("Capítulo " .. c), w)
+    if #lines > 3 then lines = { lines[1], lines[2], table.concat(lines, " ", 3) } end
+    local lh = math.floor(f:getHeight() * 1.15)
+    local sub = draw.ui(18)
+    local y = math.floor(cy - (#lines * lh + 16 + sub:getHeight()) / 2)
+    for k, line in ipairs(lines) do
+        draw.text(f, line, draw.MARGIN + 20, y + (k - 1) * lh, w, "center", t.foreground)
+    end
+    y = y + #lines * lh + 16
+    draw.text(sub, M.cardLine(c, #self.book.chapters, s:chapterRemainingMs()), draw.MARGIN, y,
+        draw.W - 2 * draw.MARGIN, "center", t.muted)
+    if s:pausedAtChapter() then
+        draw.text(sub, "A continua", draw.MARGIN, y + sub:getHeight() + 14, draw.W - 2 * draw.MARGIN, "center", t.accent)
+    end
+end
+
+-- A frase anterior, apagada, acima da palavra (as últimas 3 linhas, terminando em `bottom`).
+function M:drawContext(t, bottom)
+    local text = M.contextText(self.book, self.session:index())
+    if text == "" then return end
+    local f = draw.font(self.ctx.cfg.font, M.CONTEXT_FONT)
+    local lines = draw.wrap(f, text, draw.W - 2 * draw.MARGIN)
+    local lh = math.floor(f:getHeight() * 1.3)
+    for k = math.max(1, #lines - 2), #lines do
+        draw.text(f, lines[k], draw.MARGIN, bottom - (#lines - k + 1) * lh, draw.W - 2 * draw.MARGIN, "center", t.subtle)
+    end
+end
+
 function M:draw()
     local t, cfg, s = self.ctx.theme(), self.ctx.cfg, self.session
     local now = self.ctx.now()
@@ -333,18 +415,26 @@ function M:draw()
     local wordY = math.floor(cy - fh / 2 + 0.5)
     local half = math.max(fh / 2 + 10, 40)
     love.graphics.setLineWidth(2)
-    if cfg.guides == "linhas" then
+    local card = s:cardChapter(now)
+    if card then
+        self:drawCard(t, card, cy)
+    elseif cfg.guides == "linhas" then
         draw.color(t.guide)
         love.graphics.line(draw.MARGIN, cy - half, draw.W - draw.MARGIN, cy - half)
         love.graphics.line(draw.MARGIN, cy + half, draw.W - draw.MARGIN, cy + half)
     end
-    if cfg.guides ~= "nenhuma" then
+    if not card and cfg.guides ~= "nenhuma" then
         draw.color(cfg.guides == "linhas" and t.guideFocus or t.guide)
         love.graphics.line(anchorX, cy - half, anchorX, cy - half + 12)
         love.graphics.line(anchorX, cy + half - 12, anchorX, cy + half)
     end
 
-    if word ~= "" then
+    if not card and not playing and not s:atEnd() and cfg.resumeContext
+        and s:pausedFor(now) >= session.RESUME_CONTEXT_MS then
+        self:drawContext(t, cy - half - 14)
+    end
+
+    if word ~= "" and not card then
         local pre, fch, post, x = M.layoutWord(font, word, anchorX)
         if not playing and cfg.phantomWords then
             local before, after, space = self:phantoms(font, x, font:getWidth(word))
@@ -364,7 +454,8 @@ function M:draw()
 
     local note
     local pending = s:pausePending()
-    if s:atEnd() then note = "Fim do livro · A recomeça"
+    if card then note = nil
+    elseif s:atEnd() then note = "Fim do livro · A recomeça"
     elseif pending then note = pending == "paragrafo" and "pausa no fim do parágrafo" or "pausa no fim da frase"
     elseif playing and self.wpmUntil and now < self.wpmUntil then note = cfg.wpm .. " ppm" end
     if note then draw.text(draw.ui(18), note, draw.MARGIN, cy + half + 22, draw.W - 2 * draw.MARGIN, "center", t.muted) end
@@ -378,6 +469,7 @@ function M:draw()
     end
     self:drawBottom(t, playing, now)
     if self.toast and now < self.toast.untilT then draw.toast(self.toast.text, t) end
+    if self.peeking and self.peekView then self.peekView:draw() end
 end
 
 return M
