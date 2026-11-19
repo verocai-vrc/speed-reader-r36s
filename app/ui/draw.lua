@@ -187,6 +187,37 @@ function M.scrollTop(selected, top, visible, count)
     return math.max(1, math.min(top, math.max(1, count - visible + 1)))
 end
 
+-- Texto de leitura (string ou lista colorida) com itálico desenhado: inclinação kx em torno do meio da linha.
+M.ITALIC_KX = -0.2
+function M.wordPrint(font, colored, x, y, italic)
+    love.graphics.setFont(font)
+    if italic then
+        local h = font:getHeight() / 2
+        love.graphics.print(colored, x, y + h, 0, 1, 1, 0, h, M.ITALIC_KX, 0)
+    else
+        love.graphics.print(colored, x, y)
+    end
+end
+
+-- Aviso curto numa pílula no alto, no centro.
+function M.toast(text, theme)
+    local f = M.ui(18)
+    local w, h = f:getWidth(text) + 36, f:getHeight() + 14
+    local x, y = math.floor((M.W - w) / 2), 44
+    M.color(theme.surfaceActive)
+    love.graphics.rectangle("fill", x, y, w, h, h / 2, h / 2)
+    M.color(theme.outline)
+    love.graphics.setLineWidth(1)
+    love.graphics.rectangle("line", x, y, w, h, h / 2, h / 2)
+    M.print(f, text, x + 18, y + 7, theme.foreground)
+end
+
+-- Ponto de nota no alto, à direita de uma palavra de altura h que termina em x.
+function M.noteDot(x, y, h, theme)
+    M.color(theme.accent)
+    love.graphics.circle("fill", x + 4 + math.max(3, h * 0.07), y + h * 0.28, math.max(3, h * 0.07))
+end
+
 -- Quebra `text` em linhas que cabem em `w`.
 function M.wrap(font, text, w)
     local _, lines = font:getWrap(text, w)

@@ -356,4 +356,13 @@ return {
         s:seek(6)
         T.eq(s:chapterRemainingMs(), 2 * 200)
     end,
+    ["sessão: fração da palavra atual já mostrada"] = function()
+        local s = session.new(make({ "casa casa" }), cfg(300), 1)
+        T.eq(s:wordFraction(0), 0)
+        s:play(1000)
+        local d = s:duration()
+        T.eq(s:wordFraction(1000), 0)
+        T.eq(s:wordFraction(1000 + d / 2), 0.5)
+        T.eq(s:wordFraction(1000 + d * 3), 1)
+    end,
 }

@@ -40,6 +40,8 @@ function M:show(p)
         end
     end
     self.images = images
+    self.noteAt = {}
+    for _, n in ipairs(self.book:notesIn(first, last)) do self.noteAt[n.at] = true end
     local font = draw.font(self.ctx.cfg.font, M.FONT_SIZE)
     local space = font:getWidth(" ")
     local maxW = draw.W - 2 * draw.MARGIN
@@ -93,6 +95,13 @@ function M:button(name)
         -- A e B na tela de imagem voltam para cá; a leitura não anda
         self.app:push(require("image_screen").new({ images = self.images, total = #self.book.images,
             bookPath = self.reader.item.path, onDone = function() end }))
+    elseif name == "r3" then
+        local notes = self.book:notesIn(self.first, self.last)
+        if #notes > 0 then
+            self.app:push(require("note_screen").new(notes, 1))
+        else
+            self.toast = { text = "Nenhuma nota neste parágrafo", untilT = self.ctx.now() + 1500 }
+        end
     elseif name == "b" then self.app:pop()
     end
 end
@@ -129,7 +138,14 @@ function M:draw()
             else
                 draw.color(t.foreground)
             end
-            if not w.icon then love.graphics.print(w.text, x, y) end
+            if not w.icon then
+                local italic = self.book:isItalic(w.i)
+                draw.wordPrint(self.font, w.text, x, y, italic)
+                if self.noteAt[w.i] then
+                    local fh = self.font:getHeight()
+                    draw.noteDot(x + self.font:getWidth(w.text) + (italic and fh * 0.1 or 0), y, fh, t)
+                end
+            end
         end
     end
     if #self.lines > self.visible then
@@ -143,8 +159,10 @@ function M:draw()
     end
     local hints = { { "A", "ler daqui" }, { "lr", "parágrafo" }, { "ud", "rolar" } }
     if #self.images > 0 then hints[#hints + 1] = { "Y", "imagem" } end
+    if next(self.noteAt) then hints[#hints + 1] = { "R3", "nota" } end
     hints[#hints + 1] = { "B", "voltar" }
     draw.hints(hints, t)
+    if self.toast and self.ctx.now() < self.toast.untilT then draw.toast(self.toast.text, t) end
 end
 
 return M

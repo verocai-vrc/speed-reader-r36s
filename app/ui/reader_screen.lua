@@ -17,6 +17,7 @@ M.BATTERY_FILE = "/sys/class/power_supply/battery/capacity"
 M.BATTERY_EVERY_MS = 30000
 M.WPM_FEEDBACK_MS = 1500
 M.PAGE_NOTICE_MS = 1500
+M.TOAST_MS = 1500
 
 function M.new(item, book)
     return setmetatable({ item = item, book = book }, M)
@@ -73,6 +74,70 @@ function M:update(now)
     if s:shouldSave(now) then self:save(now) end
 end
 
+function M:showToast(text, now)
+    self.toast = { text = text, untilT = now + M.TOAST_MS }
+end
+
+-- Notas da frase anterior até a palavra i (as que o leitor acabou de passar), na ordem do texto.
+function M.notesNear(book, i)
+    local start = book:sentenceStart(i)
+    if start > 1 then start = book:sentenceStart(start - 1) end
+    return book:notesIn(start, i)
+end
+
+-- Corta uma palavra larga demais em pedaços que cabem em maxW, com hífen no fim de cada um menos o último. O
+-- corte prefere um hífen da própria palavra e, quando dá, divide em pedaços de tamanho parecido.
+function M.splitWord(font, word, maxW)
+    if font:getWidth(word) <= maxW then return { word } end
+    local function greedy(limit)
+        local parts, rest = {}, word
+        while font:getWidth(rest) > limit do
+            local cut, hyphenCut
+            for pos in utf8util.iter(rest) do
+                if pos > 1 then
+                    local prefix = rest:sub(1, pos - 1)
+                    local own = prefix:sub(-1) == "-"
+                    if font:getWidth(own and prefix or (prefix .. "-")) > limit then break end
+                    cut = pos - 1
+                    if own then hyphenCut = cut end
+                end
+            end
+            if not cut then -- nem uma letra cabe: vai uma por pedaço
+                local _, nxt = utf8util.decodeAt(rest, 1)
+                cut = nxt - 1
+            end
+            if hyphenCut and hyphenCut * 3 >= cut then cut = hyphenCut end
+            local piece = rest:sub(1, cut)
+            parts[#parts + 1] = piece:sub(-1) == "-" and piece or (piece .. "-")
+            rest = rest:sub(cut + 1)
+        end
+        parts[#parts + 1] = rest
+        return parts
+    end
+    local parts = greedy(maxW)
+    local n = #parts
+    if n > 1 then
+        local even = greedy(math.min(maxW, math.ceil(font:getWidth(word) / n) + 2 * font:getWidth("-")))
+        if #even == n then parts = even end
+    end
+    return parts
+end
+
+-- Pedaço mostrado quando `frac` da duração da palavra já passou: cada um fica duração / n na tela.
+function M.chunkAt(n, frac)
+    return math.max(1, math.min(n, math.floor(frac * n) + 1))
+end
+
+-- Pedaços da palavra i no tamanho escolhido, memorizados enquanto a palavra e a fonte não mudam.
+function M:chunks(font, i, word)
+    local c = self.chunkCache
+    if not (c and c.i == i and c.font == font and c.word == word) then
+        c = { i = i, font = font, word = word, parts = M.splitWord(font, word, M.MAX_WORD_WIDTH) }
+        self.chunkCache = c
+    end
+    return c.parts
+end
+
 -- Rótulo da página em que a leitura entrou há menos de 1,5 s ("p. 89", "~p. 12"), ou nil.
 function M.pageNotice(s, now)
     local page, at = s:lastPageTurn()
@@ -100,6 +165,14 @@ function M:button(name, rep, now)
         else
             self.app:push(require("chapters_screen").new(self))
         end
+    elseif name == "r3" and not rep then
+        local notes = M.notesNear(self.book, s:index())
+        if #notes == 0 then
+            self:showToast("Nenhuma nota nesta frase", now)
+        else
+            self.app:push(require("note_screen").new(notes, #notes)) -- começa pela mais recente
+        end
+    elseif name == "l3" and not rep then s:replaySlow(now)
     elseif name == "start" then self.app:push(require("settings_screen").new())
     elseif name == "b" then self.app:pop()
     end
@@ -196,7 +269,7 @@ function M:drawBottom(t, playing, now)
     local f = draw.ui(16)
     local y = draw.H - 32
     local textW = 0
-    local notice = M.pageNotice(s, now)
+    local notice = M.pageNotice(s, now) or (s:isSlow() and "devagar" or nil)
     if M.visible(cfg.showProgress, playing) then
         local text = notice or M.footerText(cfg, s)
         textW = f:getWidth(text)
@@ -243,8 +316,17 @@ function M:draw()
     love.graphics.clear(t.background)
     self:drawTop(t, now, playing)
 
+    local i = s:index()
     local word = s:word()
     local font = M.wordFont(cfg, word)
+    if playing and cfg.longWords == "dividir" then
+        -- lendo, a palavra que não cabe no tamanho escolhido aparece em pedaços; parada, inteira e diminuída
+        local full = draw.font(cfg.font, cfg.fontSize)
+        if full:getWidth(word) > M.MAX_WORD_WIDTH then
+            local parts = self:chunks(full, i, word)
+            font, word = full, parts[M.chunkAt(#parts, s:wordFraction(now))]
+        end
+    end
     local anchorX = math.floor(draw.W * cfg.anchor / 100 + 0.5)
     local fh = font:getHeight()
     local cy = M.WORD_CENTER_Y
@@ -272,22 +354,30 @@ function M:draw()
             if after ~= "" then love.graphics.print(after, x + font:getWidth(word) + space, wordY) end
         end
         local fg, focus = t.foreground, cfg.focusHighlight and t.accent or t.foreground
+        local italic = self.book:isItalic(i)
         love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.setFont(font)
-        love.graphics.print({ fg, pre, focus, fch, fg, post }, x, wordY)
+        draw.wordPrint(font, { fg, pre, focus, fch, fg, post }, x, wordY, italic)
+        if #self.book:notesIn(i, i) > 0 then
+            draw.noteDot(x + font:getWidth(word) + (italic and fh * 0.1 or 0), wordY, fh, t)
+        end
     end
 
     local note
+    local pending = s:pausePending()
     if s:atEnd() then note = "Fim do livro · A recomeça"
-    elseif s:pausePending() then note = "pausa no fim da frase"
+    elseif pending then note = pending == "paragrafo" and "pausa no fim do parágrafo" or "pausa no fim da frase"
     elseif playing and self.wpmUntil and now < self.wpmUntil then note = cfg.wpm .. " ppm" end
     if note then draw.text(draw.ui(18), note, draw.MARGIN, cy + half + 22, draw.W - 2 * draw.MARGIN, "center", t.muted) end
 
     if not playing then
-        draw.hints({ { "A", "ler" }, { "X", "página" }, { "Y", "capítulos" }, { "Start", "ajustes" },
-            { "B", M.backLabel(self.ctx) } }, t, draw.H - 70)
+        local hints = { { "A", "ler" }, { "X", "página" }, { "Y", "capítulos" } }
+        if #M.notesNear(self.book, i) > 0 then hints[#hints + 1] = { "R3", "nota" } end
+        hints[#hints + 1] = { "Start", "ajustes" }
+        hints[#hints + 1] = { "B", M.backLabel(self.ctx) }
+        draw.hints(hints, t, draw.H - 70)
     end
     self:drawBottom(t, playing, now)
+    if self.toast and now < self.toast.untilT then draw.toast(self.toast.text, t) end
 end
 
 return M

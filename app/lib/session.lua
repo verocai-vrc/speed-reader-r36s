@@ -95,6 +95,14 @@ end
 
 function S:isSlow() return self.slowUntil ~= nil end
 
+-- Quanto da duração da palavra atual já passou (0 a 1); 0 parado. Divide palavras longas em pedaços.
+function S:wordFraction(now)
+    if not self.isPlaying or not self.last then return 0 end
+    local d = self:duration()
+    if d <= 0 then return 0 end
+    return math.max(0, math.min(1, (now - self.last) / d))
+end
+
 -- Há quanto tempo a leitura está parada (math.huge se ainda não leu nesta sessão).
 function S:pausedFor(now)
     if self.isPlaying then return 0 end

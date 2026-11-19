@@ -22,13 +22,8 @@ local function reader()
     return { book = book, session = session.new(book, cfg, 4) }, cfg
 end
 
--- Leitor de "a b c d" com uma imagem antes da palavra `at`; anota as telas empurradas e o progresso gravado.
-local function readerWithImageAt(at)
-    local b = bookbuilder.new()
-    b:paragraph("a b c d")
-    local book = b:build({ title = "T" })
-    book.images = { { at = at, path = "OEBPS/f.png", caption = "", credit = "" } }
-    book:numberImages()
+-- Tela de leitura do livro `book`; anota as telas empurradas e o progresso gravado.
+local function readerFor(book)
     local cfg = {}
     for k, v in pairs(store.DEFAULT_CONFIG) do cfg[k] = v end
     local pushed, saved = {}, {}
@@ -43,6 +38,22 @@ local function readerWithImageAt(at)
     return r, pushed, saved
 end
 
+-- Leitor de "a b c d" com uma imagem antes da palavra `at`.
+local function readerWithImageAt(at)
+    local b = bookbuilder.new()
+    b:paragraph("a b c d")
+    local book = b:build({ title = "T" })
+    book.images = { { at = at, path = "OEBPS/f.png", caption = "", credit = "" } }
+    book:numberImages()
+    return readerFor(book)
+end
+
+local function sentences()
+    local b = bookbuilder.new()
+    b:paragraph("Um dois. Três quatro. Cinco seis. Sete oito.")
+    return b:build({ title = "T" })
+end
+
 local function fakeSession(turn)
     return { lastPageTurn = function() return turn.page, turn.at end }
 end
@@ -52,6 +63,72 @@ local function row(label)
 end
 
 return {
+    ["leitura: palavra longa demais vira pedaços que cabem, com hífen"] = function()
+        local Reader = require("reader_screen")
+        local font = require("draw").font("literata", 48) -- fonte falsa: 10 px por byte
+        local parts = Reader.splitWord(font, string.rep("a", 80), 600)
+        T.eq(#parts, 2)
+        T.eq(parts[1]:sub(-1), "-"); T.ok(parts[2]:sub(-1) ~= "-")
+        for _, p in ipairs(parts) do T.ok(font:getWidth(p) <= 600, p) end
+        T.eq((table.concat(parts):gsub("%-", "")), string.rep("a", 80))
+        local h = Reader.splitWord(font, string.rep("a", 30) .. "-" .. string.rep("b", 40), 600)
+        T.eq(#h, 2); T.eq(h[1], string.rep("a", 30) .. "-"); T.eq(h[2], string.rep("b", 40))
+        T.eq(#Reader.splitWord(font, "curta", 600), 1)
+        for _, p in ipairs(Reader.splitWord(font, string.rep("é", 40), 600)) do
+            T.ok(require("utf8util").isValid((p:gsub("%-$", ""))), "cortou no meio de uma letra")
+        end
+        T.eq(Reader.chunkAt(2, 0), 1); T.eq(Reader.chunkAt(2, 0.49), 1); T.eq(Reader.chunkAt(2, 0.5), 2)
+        T.eq(Reader.chunkAt(2, 1), 2)
+    end,
+    ["leitura: notas da frase atual e da anterior, não de duas antes"] = function()
+        local book = sentences() -- 1 Um 2 dois. 3 Três 4 quatro. 5 Cinco 6 seis. 7 Sete 8 oito.
+        book.notes = { { at = 2, label = "1", text = "um" }, { at = 4, label = "2", text = "dois" },
+            { at = 6, label = "3", text = "três" } }
+        local Reader = require("reader_screen")
+        local got = Reader.notesNear(book, 5)
+        T.eq(#got, 1); T.eq(got[1].label, "2")
+        got = Reader.notesNear(book, 6)
+        T.eq(#got, 2); T.eq(got[2].label, "3")
+        T.eq(#Reader.notesNear(book, 1), 0)
+    end,
+    ["nota: → passa para a próxima, ← volta e B fecha"] = function()
+        local Note = require("note_screen")
+        local s = Note.new({ { label = "1", text = "um" }, { label = "2", text = "dois" }, { label = "3", text = "três" } }, 1)
+        local popped = false
+        s.app = { pop = function() popped = true end }
+        s.ctx = { cfg = store.DEFAULT_CONFIG }
+        s:enter()
+        s:button("right"); T.eq(s.k, 2)
+        s:button("left"); s:button("left"); T.eq(s.k, 1)
+        s:button("b"); T.ok(popped)
+    end,
+    ["leitura: R3 abre a nota mais recente; sem nota, aviso"] = function()
+        local book = sentences()
+        local r, pushed = readerFor(book)
+        r.session:seek(4)
+        r:button("r3", false, 100)
+        T.eq(#pushed, 0); T.eq(r.toast.text, "Nenhuma nota nesta frase")
+        book.notes = { { at = 2, label = "1", text = "a" }, { at = 3, label = "2", text = "b" }, { at = 5, label = "3", text = "c" } }
+        r.session:seek(6)
+        r:button("r3", false, 200)
+        T.eq(#pushed[1].notes, 2); T.eq(pushed[1].k, 2); T.eq(pushed[1].notes[2].label, "3")
+    end,
+    ["leitura: L3 repete a frase devagar"] = function()
+        local r = readerFor(sentences())
+        r.session:seek(4)
+        r:button("l3", false, 100)
+        T.eq(r.session:index(), 3); T.ok(r.session:isSlow()); T.ok(r.session:playing())
+    end,
+    ["página: R3 abre as notas do parágrafo"] = function()
+        local book = sentences()
+        book.notes = { { at = 2, label = "1", text = "a" }, { at = 7, label = "2", text = "b" } }
+        local r, pushed = readerFor(book)
+        local s = require("page_screen").new(r)
+        s.app = { push = function(_, scr) pushed[#pushed + 1] = scr end, pop = function() end }
+        s.ctx = r.ctx; s:enter()
+        s:button("r3")
+        T.eq(#pushed[#pushed].notes, 2); T.eq(pushed[#pushed].k, 1)
+    end,
     ["app: soltar um botão vai para a tela do topo"] = function()
         local App = require("app")
         local app = App.new({})
