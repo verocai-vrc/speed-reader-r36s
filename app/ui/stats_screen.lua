@@ -19,7 +19,8 @@ function M:button(name)
     if name == "b" or name == "a" then self.app:pop() end
 end
 
-local function minutes(ms) return require("reader_screen").minutesText(ms) end
+-- minutesText é de tempo que falta (no mínimo 1 min); aqui zero é zero.
+local function minutes(ms) return ms <= 0 and "0 min" or require("reader_screen").minutesText(ms) end
 
 function M:draw()
     local t = self.ctx.theme()
@@ -57,13 +58,14 @@ function M:draw()
     -- números ao lado do gráfico
     local nx = chartX + chartW + 20
     local lines = {
-        { "Semana", minutes(sum.weekMs) },
-        { "Sequência", sum.streak == 1 and "1 dia" or (sum.streak .. " dias") },
-        { "Média (30 dias)", sum.avgWpm > 0 and (sum.avgWpm .. " ppm") or "—" },
+        -- já em maiúsculas: string.upper não muda letras acentuadas
+        { "SEMANA", minutes(sum.weekMs) },
+        { "SEQUÊNCIA", sum.streak == 1 and "1 dia" or (sum.streak .. " dias") },
+        { "MÉDIA (30 DIAS)", sum.avgWpm > 0 and (sum.avgWpm .. " ppm") or "—" },
     }
     for k, l in ipairs(lines) do
         local y = chartY - 4 + (k - 1) * 42
-        draw.print(small, l[1]:upper(), nx, y, t.subtle)
+        draw.print(small, l[1], nx, y, t.subtle)
         draw.print(f, l[2], nx, y + 16, t.foreground)
     end
 

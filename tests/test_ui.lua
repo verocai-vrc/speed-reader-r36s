@@ -143,6 +143,26 @@ return {
         r2:leave()
         T.eq(r2.ctx.sessionSummary, nil)
     end,
+    ["estatísticas: rótulos em maiúsculas com acento e semana vazia com 0 min"] = function()
+        local g = love.graphics
+        local mt = getmetatable(g)
+        local printed = {}
+        setmetatable(g, { __index = function(_, k)
+            if k == "print" then return function(text) printed[#printed + 1] = tostring(text) end end
+            return function() end
+        end })
+        local s = require("stats_screen").new()
+        local t = require("theme").get("grafite")
+        s.ctx = { theme = function() return t end, stats = require("stats").load(nil) }
+        s:enter()
+        local ok, err = pcall(function() s:draw() end)
+        setmetatable(g, mt)
+        T.ok(ok, err)
+        local all = table.concat(printed, "|")
+        T.ok(all:find("|SEQUÊNCIA|", 1, true), all)
+        T.ok(all:find("|MÉDIA (30 DIAS)|", 1, true), all)
+        T.ok(all:find("|SEMANA|0 min|", 1, true), all) -- semana sem leitura não é "1 min"
+    end,
     ["mapa dos botões: desenha por cima da leitura e como tela"] = function()
         local g = love.graphics
         local mt = getmetatable(g)
