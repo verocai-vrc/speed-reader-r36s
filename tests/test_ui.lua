@@ -64,6 +64,16 @@ local function row(label)
 end
 
 return {
+    ["leitura: progresso grava autor, tempo restante, fim e números do livro"] = function()
+        local r, _, saved = readerFor(sentences())
+        local p = saved[#saved]
+        T.eq(p.author, ""); T.eq(type(p.remainingMs), "number"); T.eq(p.finished, false)
+        T.eq(p.chapters, 0); T.eq(p.images, 0)
+        r.session:seek(8); r.session:play(0); r:update(5000)
+        T.ok(r.session:atEnd())
+        r:save(5000)
+        T.eq(saved[#saved].finished, true)
+    end,
     ["leitura: Select marca a frase atual e desmarca"] = function()
         local r = readerFor(sentences())
         r.session:seek(4)

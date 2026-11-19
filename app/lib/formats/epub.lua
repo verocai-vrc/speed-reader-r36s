@@ -526,8 +526,8 @@ local function chooseImages(book, archive, docs, stats, cover, scanned)
     book:numberImages()
 end
 
-function M.parse(archive, name, onProgress)
-    if hasDrm(archive) then return nil, M.DRM_MESSAGE end
+-- Pacote OPF do EPUB: texto, caminho, pasta, manifesto (lista e por id). nil se não houver.
+local function openPackage(archive)
     local container = archive:read("META-INF/container.xml")
     local opfPath
     if container then
@@ -539,12 +539,11 @@ function M.parse(archive, name, onProgress)
             if lower(n):match("%.opf$") then opfPath = n break end
         end
     end
-    if not opfPath then return nil, "EPUB sem pacote OPF." end
+    if not opfPath then return nil end
     opfPath = resolve("", opfPath)
     local opf = readText(archive, opfPath)
-    if not opf then return nil, "EPUB sem pacote OPF." end
+    if not opf then return nil end
     local opfDir = dirOf(opfPath)
-
     local manifest, byId = {}, {}
     for _, tag in ipairs(tagsOf(opf, "item")) do
         local id, href = xhtml.attr(tag, "id"), xhtml.attr(tag, "href")
@@ -555,14 +554,66 @@ function M.parse(archive, name, onProgress)
             byId[id] = item
         end
     end
+    return { opf = opf, opfPath = opfPath, opfDir = opfDir, manifest = manifest, byId = byId }
+end
+
+local function spineOf(pkg)
     local spine = {}
-    for _, tag in ipairs(tagsOf(opf, "itemref")) do
-        local item = byId[xhtml.attr(tag, "idref") or ""]
+    for _, tag in ipairs(tagsOf(pkg.opf, "itemref")) do
+        local item = pkg.byId[xhtml.attr(tag, "idref") or ""]
         if item then
             local ext = lower(item.path:match("%.(%w+)$") or "")
             if CONTENT_TYPES[lower(item.mediaType)] or CONTENT_EXT[ext] then spine[#spine + 1] = item end
         end
     end
+    return spine
+end
+
+-- Primeira imagem (<img src> ou <image xlink:href>) de um documento, resolvida a partir dele.
+local function firstImage(markup, docPath)
+    local best, bestPos
+    for _, pat in ipairs({ "<[iI][mM][gG]%s[^>]*>", "<[%w]*:?image%s[^>]*>" }) do
+        local s, e = markup:find(pat)
+        if s and (not bestPos or s < bestPos) then
+            local tag = markup:sub(s, e)
+            local src = xhtml.attr(tag, "src") or xhtml.attr(tag, "xlink:href") or xhtml.attr(tag, "href")
+            if src then best, bestPos = src, s end
+        end
+    end
+    return best and resolve(dirOf(docPath), (splitHref(best))) or nil
+end
+
+-- Caminho da capa no zip: <meta name="cover">, item cover-image, a imagem do documento de capa do <guide>;
+-- senão a primeira imagem dos primeiros documentos (até 3: há livros cujo 1º item do spine não existe e o
+-- seguinte é o sumário). nil se não houver.
+M.COVER_SPINE_DOCS = 3
+function M.coverHref(archive)
+    local pkg = openPackage(archive)
+    if not pkg then return nil end
+    local paths, docs = coverInfo(pkg.opf, pkg.byId, pkg.opfDir)
+    for _, item in ipairs(pkg.manifest) do
+        if paths[lower(item.path)] then return item.path end
+    end
+    local candidates = {}
+    for _, item in ipairs(pkg.manifest) do
+        if docs[lower(item.path)] then candidates[#candidates + 1] = item end
+    end
+    local spine = spineOf(pkg)
+    for k = 1, math.min(M.COVER_SPINE_DOCS, #spine) do candidates[#candidates + 1] = spine[k] end
+    for _, item in ipairs(candidates) do
+        local markup = readText(archive, item.path)
+        local href = markup and firstImage(markup, item.path)
+        if href then return href end
+    end
+    return nil
+end
+
+function M.parse(archive, name, onProgress)
+    if hasDrm(archive) then return nil, M.DRM_MESSAGE end
+    local pkg = openPackage(archive)
+    if not pkg then return nil, "EPUB sem pacote OPF." end
+    local opf, opfDir, manifest, byId = pkg.opf, pkg.opfDir, pkg.manifest, pkg.byId
+    local spine = spineOf(pkg)
     if #spine == 0 then return nil, "Não encontrei texto neste livro." end
 
     local title = M.chooseTitle(dcValue(opf, "title"), name)

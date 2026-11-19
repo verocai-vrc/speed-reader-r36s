@@ -37,6 +37,7 @@ function M:enter()
         index = relocate.index(self.item.oldWords, p.index, p.count, self.book)
     end
     self.item.oldWords = nil
+    self.finished = (p and p.finished == true) or false
     if cfg.resumeContext then index = self.book:sentenceStart(index) end -- retoma do começo da frase
     self.session = session.new(self.book, cfg, index)
     self.marks = bookmarks.load(store.dir, self.item.key)
@@ -46,11 +47,20 @@ function M:enter()
     self:save(self.ctx.now())
 end
 
+-- Rótulo do total de páginas para os detalhes: "624" (impressas) ou "~412" (virtuais), ou nil.
+function M.pagesLabel(book)
+    local last = book.pages[#book.pages]
+    if not last then return nil end
+    return (last.kind == "virtual" and "~" or "") .. last.label
+end
+
 function M:save(now)
-    local s = self.session
+    local s, book = self.session, self.book
+    if s:atEnd() then self.finished = true end
     self.ctx.store:saveProgress(self.item.key, { index = s:index(), wpm = self.ctx.cfg.wpm, lastRead = os.time(),
-        title = self.book.title ~= "" and self.book.title or self.item.title, count = self.book:count(),
-        cacheVersion = storelib.CACHE_VERSION })
+        title = book.title ~= "" and book.title or self.item.title, count = book:count(),
+        cacheVersion = storelib.CACHE_VERSION, author = book.author or "", remainingMs = s:remainingMs(),
+        finished = self.finished, chapters = #book.chapters, pagesLabel = M.pagesLabel(book), images = #book.images })
     s:saved(now)
 end
 

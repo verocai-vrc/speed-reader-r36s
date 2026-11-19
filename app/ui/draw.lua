@@ -173,6 +173,27 @@ function M.tabs(labels, active, theme, right)
     love.graphics.line(M.MARGIN, 48, M.W - M.MARGIN, 48)
 end
 
+-- Capa do livro em w×h: a imagem ajustada e centrada, ou um retângulo na cor de destaque com as iniciais.
+function M.cover(image, title, x, y, w, h, theme)
+    if image then
+        local s = math.min(w / image:getWidth(), h / image:getHeight())
+        local iw, ih = image:getWidth() * s, image:getHeight() * s
+        love.graphics.setColor(1, 1, 1, 1)
+        love.graphics.draw(image, math.floor(x + (w - iw) / 2 + 0.5), math.floor(y + (h - ih) / 2 + 0.5), 0, s, s)
+        return
+    end
+    M.color(theme.accent)
+    love.graphics.rectangle("fill", x, y, w, h, 3, 3)
+    local initials = {}
+    for word in (title or ""):gmatch("[^%s%p]+") do
+        local first = word:match("^[%z\1-\127\194-\244][\128-\191]*")
+        if first then initials[#initials + 1] = first:upper() end
+        if #initials == 2 then break end
+    end
+    local f = M.ui(math.max(12, math.floor(h * 0.3)))
+    M.text(f, table.concat(initials), x, y + (h - f:getHeight()) / 2, w, "center", theme.onAccent)
+end
+
 -- Lista rolável. `rows` = itens; `render(item, x, y, w, h, selected)`.
 function M.list(rows, selected, top, y0, rowH, visible, theme, render)
     for k = 0, visible - 1 do

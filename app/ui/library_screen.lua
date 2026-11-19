@@ -1,53 +1,147 @@
--- Biblioteca: "Continuar" no topo e os livros da pasta books. A abre, Start ajustes, B sai.
+-- Biblioteca: "Continuar" no topo e as seções Lendo, Novos e Terminados, com capa, autor e tempo. ↑/↓ escolhem,
+-- ←/→ pulam uma tela, A abre, X mostra os detalhes, Start ajustes, B sai. Gera uma capa por quadro.
 local draw = require("draw")
 local library = require("library")
+local covers = require("covers")
 
 local M = {}
 M.__index = M
-M.ROW_H, M.Y0 = 44, 58
+M.ROW_H, M.HEAD_H, M.Y0 = 60, 30, 56
+M.COVER_W, M.COVER_H = 40, 56
+M.BOTTOM = draw.H - 44
 
 function M.new()
-    return setmetatable({ selected = 1, top = 1, rows = {} }, M)
+    return setmetatable({ selected = 1, top = 1, rows = {}, coverImages = {} }, M)
 end
+
+local function height(row) return row.header and M.HEAD_H or M.ROW_H end
 
 function M:scan()
     local ctx = self.ctx
     local items = library.scan(ctx.paths.books, ctx.store)
-    local rows = {}
-    local last = ctx.cfg.lastBook
-    if last then
-        for _, it in ipairs(items) do
-            if it.rel == last and it.progress then
-                rows[1] = { item = it, continue = true }
-                break
-            end
-        end
+    self.rows, self.count = library.sections(items, ctx.cfg.lastBook), #items
+    self.coverQueue = {}
+    for _, it in ipairs(items) do
+        if covers.missing(it, ctx.store.dir) then self.coverQueue[#self.coverQueue + 1] = it end
     end
-    for _, it in ipairs(items) do rows[#rows + 1] = { item = it } end
-    self.rows, self.count = rows, #items
-    self.visible = math.floor((draw.H - 44 - M.Y0) / M.ROW_H)
-    self.selected = math.max(1, math.min(self.selected, #rows))
-    self.top = draw.scrollTop(self.selected, self.top, self.visible, #rows)
+    self.selected = math.max(1, math.min(self.selected, #self.rows))
+    if self.rows[self.selected] and self.rows[self.selected].header then self:move(1) end
+    self:keepVisible()
 end
 
 function M:enter() self:scan() end
 function M:resume() self.selected, self.top = 1, 1; self:scan() end
 
-function M:move(delta)
-    if #self.rows == 0 then return end
-    self.selected = math.max(1, math.min(#self.rows, self.selected + delta))
-    self.top = draw.scrollTop(self.selected, self.top, self.visible, #self.rows)
+function M:leave()
+    for _, img in pairs(self.coverImages) do if img and img.release then img:release() end end
+    self.coverImages = {}
 end
 
+-- Ajusta `top` para a linha escolhida (e o cabeçalho logo acima dela) caber na tela.
+function M:keepVisible()
+    local sel = self.selected
+    local first = (self.rows[sel - 1] and self.rows[sel - 1].header) and sel - 1 or sel
+    if first < self.top then self.top = first end
+    while true do
+        local h = 0
+        for i = self.top, sel do h = h + height(self.rows[i] or {}) end
+        if h <= M.BOTTOM - M.Y0 or self.top >= sel then break end
+        self.top = self.top + 1
+    end
+    self.top = math.max(1, self.top)
+end
+
+-- Anda `steps` livros (pula cabeçalhos).
+function M:move(steps)
+    local dir = steps < 0 and -1 or 1
+    local i = self.selected
+    for _ = 1, math.abs(steps) do
+        local j = i + dir
+        while self.rows[j] and self.rows[j].header do j = j + dir end
+        if not self.rows[j] then break end
+        i = j
+    end
+    self.selected = i
+    self:keepVisible()
+end
+
+function M:pageSize() return math.max(1, math.floor((M.BOTTOM - M.Y0) / M.ROW_H) - 1) end
+
 function M:button(name)
+    local row = self.rows[self.selected]
     if name == "up" then self:move(-1)
     elseif name == "down" then self:move(1)
-    elseif name == "l1" then self:move(-self.visible)
-    elseif name == "r1" then self:move(self.visible)
-    elseif name == "a" and self.rows[self.selected] then
-        self.app:push(require("loading_screen").new(self.rows[self.selected].item))
+    elseif name == "left" then self:move(-self:pageSize())
+    elseif name == "right" then self:move(self:pageSize())
+    elseif name == "a" and row and row.item then
+        self.app:push(require("loading_screen").new(row.item))
+    elseif name == "x" and row and row.item then
+        self.app:push(require("details_screen").new(row.item))
     elseif name == "start" then self.app:push(require("settings_screen").new())
     elseif name == "b" then self.app:quit()
+    end
+end
+
+-- Uma capa por quadro, para a biblioteca não travar.
+function M:update()
+    local queue = self.coverQueue
+    if not queue or #queue == 0 then return end
+    local it = table.remove(queue, 1)
+    if covers.make(it, self.ctx.store.dir) then self.coverImages[it.key] = nil end
+end
+
+function M:coverOf(it)
+    local img = self.coverImages[it.key]
+    if img == nil then
+        img = covers.load(it, self.ctx.store.dir) or false
+        self.coverImages[it.key] = img
+    end
+    return img or nil
+end
+
+-- "Ana Teste · faltam 3h10", "novo", "lido em 19/11".
+function M.subtitle(it)
+    local status
+    if it.finished then status = it.lastRead and ("lido em " .. os.date("%d/%m", it.lastRead)) or "lido"
+    elseif not it.progress then status = "novo"
+    elseif it.remainingMs then status = require("reader_screen").remaining(it.remainingMs)
+    end
+    local parts = {}
+    if (it.author or "") ~= "" then parts[#parts + 1] = it.author end
+    if status then parts[#parts + 1] = status end
+    return table.concat(parts, " · ")
+end
+
+function M:drawItem(row, y, selected, t)
+    local it = row.item
+    local x, w, h = draw.MARGIN + 4, draw.W - 2 * draw.MARGIN - 8, M.ROW_H - 4
+    if selected then
+        draw.color(t.surfaceActive)
+        love.graphics.rectangle("fill", draw.MARGIN - 8, y, draw.W - 2 * draw.MARGIN + 16, h, 6, 6)
+        draw.color(t.accent)
+        love.graphics.rectangle("fill", draw.MARGIN - 8, y, 4, h, 2, 2)
+    end
+    draw.cover(self:coverOf(it), it.title, x, y + (h - M.COVER_H) / 2, M.COVER_W, M.COVER_H, t)
+    local f, small = draw.ui(20), draw.ui(15)
+    local right = it.progress and not it.finished and (math.floor(it.progress * 100) .. "%") or ""
+    local rw = small:getWidth(right)
+    draw.print(small, right, x + w - rw, y + 10, t.subtle)
+    local tx = x + M.COVER_W + 12
+    local tw = x + w - tx - rw - 12
+    local color = selected and t.foreground or t.muted
+    local ty = y + 7
+    if row.continue then
+        local lw = draw.print(f, "Continuar: ", tx, ty, t.accent)
+        draw.text(f, it.title, tx + lw, ty, tw - lw, "left", color)
+    else
+        draw.text(f, it.title, tx, ty, tw, "left", color)
+    end
+    draw.text(small, M.subtitle(it), tx, y + 33, x + w - tx, "left", t.subtle)
+    if it.progress and not it.finished then
+        draw.color(t.progressTrack)
+        love.graphics.rectangle("fill", tx, y + h - 3, x + w - tx, 2)
+        draw.color(t.accent)
+        love.graphics.rectangle("fill", tx, y + h - 3, (x + w - tx) * it.progress, 2)
     end
 end
 
@@ -72,31 +166,28 @@ function M:draw()
         draw.hints({ { "Start", "ajustes" }, { "B", "sair" } }, t)
         return
     end
-    local f, small = draw.ui(20), draw.ui(15)
-    draw.list(self.rows, self.selected, self.top, M.Y0, M.ROW_H, self.visible, t, function(row, x, y, w, h, selected)
-        local it = row.item
-        local right = it.progress and (math.floor(it.progress * 100) .. "%") or "novo"
-        local rw = small:getWidth(right)
-        local ty = y + (h - f:getHeight()) / 2
-        draw.print(small, right, x + w - rw, y + (h - small:getHeight()) / 2,
-            it.progress and t.subtle or t.muted)
-        local title = it.title
-        local color = selected and t.foreground or t.muted
-        if row.continue then
-            local label = "Continuar: "
-            local lw = draw.print(f, label, x, ty, t.accent)
-            draw.text(f, title, x + lw, ty, w - rw - 16 - lw, "left", color)
+    local y = M.Y0
+    local i = self.top
+    local head = draw.ui(15)
+    while self.rows[i] and y + height(self.rows[i]) <= M.BOTTOM do
+        local row = self.rows[i]
+        if row.header then
+            draw.print(head, row.header:upper(), draw.MARGIN, y + M.HEAD_H - head:getHeight() - 6, t.accent)
         else
-            draw.text(f, title, x, ty, w - rw - 16, "left", color)
+            self:drawItem(row, y, i == self.selected, t)
         end
-        if it.progress and not row.continue then
-            draw.color(t.progressTrack)
-            love.graphics.rectangle("fill", x, y + h - 5, w - rw - 16, 2)
-            draw.color(t.accent)
-            love.graphics.rectangle("fill", x, y + h - 5, (w - rw - 16) * it.progress, 2)
-        end
-    end)
-    draw.hints({ { "A", "abrir" }, { "ud", "escolher" }, { "Start", "ajustes" }, { "B", "sair" } }, t)
+        y = y + height(row)
+        i = i + 1
+    end
+    if self.top > 1 or self.rows[i] then -- barra de rolagem pela posição da linha escolhida
+        local trackH = M.BOTTOM - M.Y0 - 8
+        local frac = (self.selected - 1) / math.max(1, #self.rows - 1)
+        draw.color(t.progressTrack)
+        love.graphics.rectangle("fill", draw.W - 8, M.Y0, 3, trackH)
+        draw.color(t.subtle)
+        love.graphics.rectangle("fill", draw.W - 8, M.Y0 + (trackH - 24) * frac, 3, 24)
+    end
+    draw.hints({ { "A", "abrir" }, { "X", "detalhes" }, { "lr", "página" }, { "Start", "ajustes" }, { "B", "sair" } }, t)
 end
 
 return M
