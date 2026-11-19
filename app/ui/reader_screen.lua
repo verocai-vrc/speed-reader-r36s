@@ -398,12 +398,7 @@ end
 -- B volta à biblioteca; aberto direto pelo ES, B sai do app.
 function M.backLabel(ctx) return ctx.direct and "sair" or "voltar" end
 
-local function remaining(ms)
-    local minutes = math.ceil(ms / 60000)
-    if minutes >= 60 then return string.format("faltam %dh%02d", math.floor(minutes / 60), minutes % 60) end
-    if minutes <= 0 then return "fim" end
-    return "faltam " .. minutes .. " min"
-end
+local remaining = stats.remaining
 M.remaining = remaining
 
 -- "sempre", "pausado" (só com a leitura parada) ou "nunca".

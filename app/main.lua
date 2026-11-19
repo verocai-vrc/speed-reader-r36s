@@ -138,5 +138,10 @@ function love.focus(focused) if not focused then inp:reset() end end
 
 function love.quit()
     app:shutdown()
+    -- depois que as telas gravaram o progresso: nomes, descrições e capas no EmulationStation
+    if ctx.cfg.esCovers then
+        local ok, res = pcall(require("gamelist").sync, ctx.paths.books, ctx.store)
+        if not ok or not res then log("gamelist: " .. tostring(res)) end
+    end
     return false
 end

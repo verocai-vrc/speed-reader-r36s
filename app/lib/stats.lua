@@ -19,6 +19,14 @@ function M.thousands(n)
     return (s:gsub("^%.", ""))
 end
 
+-- Tempo que falta: "faltam 3h10", "faltam 12 min", "fim".
+function M.remaining(ms)
+    local minutes = math.ceil(ms / 60000)
+    if minutes >= 60 then return string.format("faltam %dh%02d", math.floor(minutes / 60), minutes % 60) end
+    if minutes <= 0 then return "fim" end
+    return "faltam " .. minutes .. " min"
+end
+
 local function file(dataDir) return dataDir .. "/estatisticas.txt" end
 
 function M.load(dataDir)
