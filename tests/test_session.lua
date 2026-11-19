@@ -138,6 +138,12 @@ return {
         s:play(60200 + session.RESUME_CONTEXT_MS)
         T.eq(s:index(), 4)
     end,
+    ["contexto ligado não atrasa a primeira palavra"] = function()
+        local book = make({ "casa casa casa casa" })
+        local s = session.new(book, cfg(300, { resumeContext = true }), 1)
+        s:play(0); s:update(200)
+        T.eq(s:index(), 2)
+    end,
     ["contexto desligado não volta"] = function()
         local book = make({ "Uma frase aqui. Outra frase ali." })
         local s = session.new(book, cfg(300), 5)

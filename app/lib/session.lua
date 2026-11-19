@@ -163,6 +163,7 @@ function S:play(now)
     self.isPlaying = true
     self.pendingPause = false
     self.last = now
+    self.clockReset = false -- o relógio já começa agora
     self.playStart = now
     self.lastTick = now
 end
