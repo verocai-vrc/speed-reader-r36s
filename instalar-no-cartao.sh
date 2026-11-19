@@ -3,7 +3,8 @@
 # o registro do sistema "Livros" no EmulationStation acontece no console, na primeira abertura.
 #
 # Uso: bash instalar-no-cartao.sh [--livros ARQUIVO_OU_PASTA]... [--sem-backup] [--destino DIR]
-#   --livros      copia .epub, .txt e .rsvp (de uma pasta, sem subpastas) para books/; pode repetir
+#   --livros      copia .epub, .txt e .rsvp (de uma pasta, sem subpastas) para books/; pode repetir.
+#                 .mobi, .azw3, .azw, .fb2, .docx e .odt viram EPUB com o ebook-convert do Calibre
 #   --sem-backup  instala mesmo sem a imagem de backup em ../cartao-fabrica
 #   --destino     instala numa pasta qualquer em vez do cartão (para testes; dispensa o backup)
 set -euo pipefail
@@ -12,6 +13,9 @@ EXEMPLO="Bem-vindo ao Leitor RSVP.txt"
 SEM_BACKUP=0
 DESTINO=""
 LIVROS=()
+EBOOK_CONVERT="${LEITOR_EBOOK_CONVERT:-ebook-convert}"
+CONV=""
+trap '[ -z "$CONV" ] || rm -rf -- "$CONV"' EXIT
 
 uso() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; }
 while [ $# -gt 0 ]; do
@@ -50,13 +54,55 @@ ARQS=()
 for l in "${LIVROS[@]}"; do
     if [ -d "$l" ]; then
         while IFS= read -r -d '' f; do ARQS+=("$f"); done \
-            < <(find "$l" -maxdepth 1 -type f \( -iname '*.epub' -o -iname '*.txt' -o -iname '*.rsvp' \) -print0 | sort -z)
+            < <(find "$l" -maxdepth 1 -type f \( -iname '*.epub' -o -iname '*.txt' -o -iname '*.rsvp' \
+                -o -iname '*.mobi' -o -iname '*.azw3' -o -iname '*.azw' -o -iname '*.fb2' -o -iname '*.docx' \
+                -o -iname '*.odt' \) -print0 | sort -z)
     elif [ -f "$l" ]; then
         ARQS+=("$l")
     else
         echo "ERRO: livro não encontrado: $l" >&2; exit 1
     fi
 done
+
+# Outros formatos viram EPUB numa pasta temporária. Um EPUB que já está no cartão não é refeito: o Calibre
+# gera um arquivo um pouco diferente a cada vez, e o progresso de leitura depende do tamanho do arquivo.
+converter() { case "${1,,}" in *.mobi|*.azw3|*.azw|*.fb2|*.docx|*.odt) return 0 ;; esac; return 1; }
+FINAIS=()
+avisou=0
+declare -A JA=() # nomes que já vão para books/ sem conversão
+for f in "${ARQS[@]}"; do converter "$f" || JA["$(basename "$f")"]=1; done
+for f in "${ARQS[@]}"; do
+    if ! converter "$f"; then FINAIS+=("$f"); continue; fi
+    nome="$(basename "$f")"
+    epub="${nome%.*}.epub"
+    if ! command -v "$EBOOK_CONVERT" >/dev/null 2>&1; then
+        [ "$avisou" = 1 ] || echo "Instale o Calibre para converter MOBI/AZW3/FB2/DOCX (pulando esses arquivos)."
+        avisou=1
+        echo "  pulado: $nome"
+        continue
+    fi
+    if [ -n "${JA[$epub]:-}" ]; then
+        echo "  pulado: $nome (já há $epub)"
+        continue
+    fi
+    if [ -e "$DESTINO/books/$epub" ]; then
+        echo "  já no cartão: $epub (de $nome)"
+        continue
+    fi
+    [ -n "$CONV" ] || CONV="$(mktemp -d)"
+    if [ -e "$CONV/$epub" ]; then
+        echo "  pulado: $nome (outro arquivo já vira $epub)"
+        continue
+    fi
+    echo "  convertendo: $nome"
+    if "$EBOOK_CONVERT" "$f" "$CONV/$epub" >/dev/null 2>&1 && [ -s "$CONV/$epub" ]; then
+        FINAIS+=("$CONV/$epub")
+    else
+        rm -f -- "$CONV/$epub"
+        echo "  não converteu: $nome"
+    fi
+done
+ARQS=("${FINAIS[@]}")
 
 precisa=$(du -sb --exclude=dados "$AQUI/app" | cut -f1)
 for f in "${ARQS[@]}"; do precisa=$((precisa + $(stat -c %s "$f"))); done
