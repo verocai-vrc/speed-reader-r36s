@@ -1,13 +1,14 @@
 -- Extrai blocos de texto de XHTML/HTML sem parser XML completo (como o EpubContentParser do Nano):
 -- ignora head/script/style/svg/math/nav; tags de bloco e <br> separam blocos; h1–h6 viram títulos.
 local normalize = require("normalize")
+local marks = require("marks")
 
 local M = {}
 
 local SKIP = { head = true, script = true, style = true, svg = true, math = true, nav = true, title = true }
 local BLOCK = {}
 for _, n in ipairs({ "address", "article", "aside", "blockquote", "body", "br", "dd", "div", "dl", "dt",
-    "figcaption", "figure", "footer", "header", "hr", "li", "main", "ol", "p", "pre", "section", "table",
+    "caption", "figcaption", "figure", "footer", "header", "hr", "li", "main", "ol", "p", "pre", "section", "table",
     "tbody", "td", "tfoot", "th", "thead", "tr", "ul", "h1", "h2", "h3", "h4", "h5", "h6" }) do
     BLOCK[n] = true
 end
@@ -28,6 +29,13 @@ function M.plainText(fragment)
 end
 
 M.PROGRESS_BLOCKS = 500
+
+-- Ênfase que vira itálico (marcas invisíveis no texto).
+local EMPHASIS = { em = true, i = true, cite = true, dfn = true, var = true }
+-- Elementos em linha cujo id identifica a chamada de nota que eles envolvem (<sup id="r1"><a href="#n1">).
+local INLINE_ID = { sup = true, span = true, small = true }
+
+M.stripMarks = marks.strip
 
 -- Contêineres que agrupam uma imagem e a sua legenda.
 local GROUP = { figure = true, div = true, section = true, aside = true }
@@ -84,8 +92,11 @@ end
 -- Lista de blocos {text, heading, anchors, parts, caption, group, chain}.
 --   caption: "caption"/"credit" pelo bloco aberto mais próximo que é legenda (figcaption, classe caption,
 --   legenda, crédito); chain: grupos abertos, do mais externo ao bloco (só em legendas e blocos com imagem).
---   text: texto do bloco sem marcas; parts (só com marcas): textos e marcas
+--   text: texto do bloco sem marcas de página/imagem (com as marcas invisíveis de itálico e nota, ver marks.lua);
+--   parts (só com marcas): textos e marcas
 --   {mark="page", label, source} / {mark="image", src, width, height, alt, figure} na ordem.
+--   cell (blocos dentro de td/th): {table, row, col, head}; tableCaption: id da tabela da <caption>.
+-- O resultado tem também `calls`: chamadas de nota { href, id, label }, na ordem das marcas marks.note(k).
 -- opts.pageLabel(id) -> rótulo, origem: ids que são páginas (lista de páginas ou padrão de id).
 -- onProgress(fração do texto já lida) é chamado a cada PROGRESS_BLOCKS blocos (documentos enormes).
 function M.blocks(s, onProgress, opts)
@@ -101,6 +112,9 @@ function M.blocks(s, onProgress, opts)
     local open = {} -- blocos abertos: { name, kind }
     local svgW, svgH
     local pos, len = 1, #s
+    local calls, lastOpenId = {}, nil
+    local emDepth, blockEmDepth = 0, 0
+    local tableDepth, tableCount, curTable, cell, inCaption, inHead = 0, 0, nil, nil, false, false
 
     local function pushText()
         if nc > 0 then
@@ -117,25 +131,52 @@ function M.blocks(s, onProgress, opts)
 
     local function clean(raw) return normalize.text(normalize.decodeEntities(raw)) end
 
+    local function marker(m)
+        nc = nc + 1
+        cur[nc] = m
+    end
+
+    local function addCall(href, id, label)
+        calls[#calls + 1] = { href = href, id = id, label = label }
+        marker(marks.note(#calls))
+    end
+
+    local function visible(t) return (marks.strip(t):match("^%s*(.-)%s*$")) end
+
     local function flush()
         pushText()
+        -- itálico que atravessa blocos: cada bloco fecha o seu trecho e o seguinte reabre
+        local carryIn, carryOut = blockEmDepth > 0, emDepth > 0
+        blockEmDepth = emDepth
         if #segs == 0 then return end
         local raw = {}
         for _, seg in ipairs(segs) do
             if type(seg) == "string" then raw[#raw + 1] = seg end
         end
         local text = clean(table.concat(raw))
+        if visible(text) == "" then text = "" end
+        if text ~= "" then
+            if carryIn then text = marks.EM_OPEN .. text end
+            if carryOut then text = text .. marks.EM_CLOSE end
+        end
         local parts
         if hasMarks then
             parts = {}
+            local firstText, lastText
             for _, seg in ipairs(segs) do
                 if type(seg) == "string" then
                     local t = clean(seg)
-                    if t ~= "" then parts[#parts + 1] = t end
+                    if visible(t) ~= "" then
+                        parts[#parts + 1] = t
+                        firstText = firstText or #parts
+                        lastText = #parts
+                    end
                 else
                     parts[#parts + 1] = seg
                 end
             end
+            if firstText and carryIn then parts[firstText] = marks.EM_OPEN .. parts[firstText] end
+            if lastText and carryOut then parts[lastText] = parts[lastText] .. marks.EM_CLOSE end
         end
         local withImage = false
         for _, seg in ipairs(segs) do
@@ -156,7 +197,8 @@ function M.blocks(s, onProgress, opts)
                 for k, g in ipairs(groups) do chain[k] = g.id end
             end
             blocks[#blocks + 1] = { text = text, heading = heading, anchors = anchors, parts = parts,
-                caption = kind, group = group and group.id or 0, chain = chain }
+                caption = kind, group = group and group.id or 0, chain = chain, cell = cell,
+                tableCaption = (inCaption and curTable) and curTable.id or nil }
             anchors = nil
             if onProgress and #blocks % M.PROGRESS_BLOCKS == 0 then onProgress(pos / (len + 1)) end
         end
@@ -177,6 +219,7 @@ function M.blocks(s, onProgress, opts)
             if stop >= pos then
                 nc = nc + 1
                 cur[nc] = sub(s, pos, stop)
+                if find(cur[nc], "%S") then lastOpenId = nil end
             end
         end
         if not lt then break end
@@ -217,10 +260,19 @@ function M.blocks(s, onProgress, opts)
                     skipDepth, skipName = 1, name
                     if name == "svg" then svgW, svgH = number(M.attr(tag, "width")), number(M.attr(tag, "height")) end
                 end
-            elseif hasToken(epubType, "noteref") or role == "doc-noteref" then
-                -- chamada de nota marcada: some com o conteúdo
-                -- sem fechamento, só a tag sai (o resto do documento fica)
+            elseif hasToken(epubType, "backlink") or role == "doc-backlink" then
+                -- link de volta da nota para o texto: some sem virar chamada
                 if not selfClosing then pos = closeOf(s, pos, name) or pos end
+            elseif hasToken(epubType, "noteref") or role == "doc-noteref" then
+                -- chamada de nota marcada: some com o conteúdo e deixa a marca invisível
+                -- sem fechamento, só a tag sai (o resto do documento fica)
+                local body = ""
+                if not selfClosing then
+                    local after, inner = closeOf(s, pos, name)
+                    if after then pos, body = after, inner end
+                end
+                local href = M.attr(tag, "href") or body:match("[Hh][Rr][Ee][Ff]%s*=%s*[\"']([^\"']*)[\"']")
+                addCall(href, M.attr(tag, "id") or lastOpenId, M.plainText(body))
             elseif hasToken(epubType, "pagebreak") or role == "doc-pagebreak" then
                 if BLOCK[name] then flush() end
                 local inner = ""
@@ -240,13 +292,15 @@ function M.blocks(s, onProgress, opts)
             elseif name == "a" and not closing and not selfClosing and (M.attr(tag, "href") or ""):find("#", 1, true)
                 and (function()
                     local after, body = closeOf(s, pos, "a")
-                    if after and isNoteLabel(M.plainText(body)) then
+                    local label = after and M.plainText(body)
+                    if label and isNoteLabel(label) then
                         pos = after
+                        addCall(M.attr(tag, "href"), M.attr(tag, "id") or lastOpenId, label)
                         return true
                     end
                     return false
                 end)() then
-                -- chamada de nota por link ("1", "[12]", "*"): some
+                -- chamada de nota por link ("1", "[12]", "*"): some e deixa a marca invisível
             else
                 if BLOCK[name] then
                     flush()
@@ -279,10 +333,51 @@ function M.blocks(s, onProgress, opts)
                 if name == "figure" and not selfClosing then
                     figureDepth = math.max(0, figureDepth + (closing and -1 or 1))
                 end
+                if EMPHASIS[name] and not selfClosing then
+                    if closing then
+                        if emDepth > 0 then
+                            emDepth = emDepth - 1
+                            if emDepth == 0 then marker(marks.EM_CLOSE) end
+                        end
+                    else
+                        emDepth = emDepth + 1
+                        if emDepth == 1 then marker(marks.EM_OPEN) end
+                    end
+                end
+                if name == "table" and not selfClosing then
+                    if closing then
+                        tableDepth = math.max(0, tableDepth - 1)
+                        if tableDepth == 0 then curTable, cell, inCaption, inHead = nil, nil, false, false end
+                    else
+                        tableDepth = tableDepth + 1
+                        if tableDepth == 1 then
+                            tableCount = tableCount + 1
+                            curTable = { id = tableCount, row = 0, col = 0 }
+                        end
+                    end
+                elseif curTable and tableDepth == 1 and not selfClosing then
+                    if name == "tr" and not closing then
+                        curTable.row, curTable.col = curTable.row + 1, 0
+                    elseif name == "td" or name == "th" then
+                        if closing then
+                            cell = nil
+                        else
+                            curTable.row = math.max(1, curTable.row)
+                            curTable.col = curTable.col + 1
+                            cell = { table = curTable.id, row = curTable.row, col = curTable.col,
+                                head = name == "th" or inHead }
+                        end
+                    elseif name == "thead" then
+                        inHead = not closing
+                    elseif name == "caption" then
+                        inCaption = not closing
+                    end
+                end
                 local level = name:match("^h([1-6])$")
                 if level then heading = (not closing) and tonumber(level) or nil end
                 if not closing then
                     local id = M.attr(tag, "id") or M.attr(tag, "name")
+                    if INLINE_ID[name] then lastOpenId = id end
                     if id and id ~= "" then
                         anchors = anchors or {}
                         anchors[#anchors + 1] = id
@@ -296,6 +391,7 @@ function M.blocks(s, onProgress, opts)
         end
     end
     flush()
+    blocks.calls = calls
     return blocks
 end
 

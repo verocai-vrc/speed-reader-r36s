@@ -2,6 +2,8 @@ local zip = require("zip")
 local epub = require("formats.epub")
 local xhtml = require("formats.xhtml")
 local loader = require("loader")
+local marks = require("marks")
+local strip = marks.strip
 
 local DRM_MSG = "Este livro tem DRM e não pode ser aberto."
 
@@ -82,7 +84,7 @@ return {
             <script>nada()</script><p>linha<br/>quebra &#233;&#x00E7; &laquo;x&raquo; &unknown;</p>
             <!-- comentário --><nav><a>sumário</a></nav><div>fim</div></body></html>]])
         T.eq(#b, 5)
-        T.eq(b[1].text, "Título & sub")
+        T.eq(strip(b[1].text), "Título & sub")
         T.eq(b[1].heading, 2)
         T.eq(b[1].anchors[1], "a")
         T.eq(b[2].text, "Um dois — três…")
@@ -93,12 +95,46 @@ return {
     end,
     ["xhtml: chamada de nota some e a palavra volta a terminar em ponto"] = function()
         local b = xhtml.blocks([[<p>saga humana”.<a id="e1-back" href="n.xhtml#e1"><sup class="c">1</sup></a> Assim</p>]])
-        T.eq(b[1].text, "saga humana”. Assim")
+        T.eq(strip(b[1].text), "saga humana”. Assim")
+    end,
+    ["xhtml: chamada de nota vira marca com destino, id e rótulo"] = function()
+        local b = xhtml.blocks([[<p>saga humana”.<a id="e1-back" href="n.xhtml#e1"><sup class="c">1</sup></a> Assim</p>]])
+        T.eq(b[1].text, "saga humana”." .. marks.note(1) .. " Assim")
+        T.eq(#b.calls, 1)
+        T.eq(b.calls[1].href, "n.xhtml#e1"); T.eq(b.calls[1].id, "e1-back"); T.eq(b.calls[1].label, "1")
+        local c = xhtml.blocks([[<p>texto<span role="doc-noteref"><a href="#f2">*</a></span> fim</p>]])
+        T.eq(c.calls[1].href, "#f2"); T.eq(c.calls[1].label, "*")
+        local d = xhtml.blocks([[<p>x<sup id="r3"><a href="#n3">3</a></sup> y</p>]])
+        T.eq(d.calls[1].id, "r3"); T.eq(d.calls[1].href, "#n3")
+    end,
+    ["xhtml: link de volta da nota some sem virar chamada"] = function()
+        local b = xhtml.blocks([[<p id="n1"><a role="doc-backlink" href="c.xhtml#r1">1</a> Texto da nota.</p>
+            <p><a epub:type="backlink" href="c.xhtml#r2">↩</a>Outra.</p>]])
+        T.eq(b[1].text, "Texto da nota."); T.eq(b[2].text, "Outra.")
+        T.eq(#b.calls, 0)
+    end,
+    ["xhtml: itálico vira marcas invisíveis"] = function()
+        local O, C = marks.EM_OPEN, marks.EM_CLOSE
+        local b = xhtml.blocks([[<p>Uma <em>bela <i>e</i> longa</em> frase <cite>X</cite>.</p>]])
+        T.eq(b[1].text, "Uma " .. O .. "bela e longa" .. C .. " frase " .. O .. "X" .. C .. ".")
+        local c = xhtml.blocks([[<p><em>a</p><p>b</em> c</p><p>d</p>]])
+        T.eq(c[1].text, O .. "a" .. C); T.eq(c[2].text, O .. "b" .. C .. " c"); T.eq(c[3].text, "d")
+        T.eq(#xhtml.blocks([[<p>x</p><p><em> </em></p>]]), 1, "bloco só com marcas não existe")
+    end,
+    ["xhtml: células e legenda de tabela"] = function()
+        local b = xhtml.blocks([[<p>Antes.</p><table><caption>Preços</caption><thead><tr><td>Ano</td><td>Valor</td></tr></thead>
+            <tr><td>1990</td><td><p>10</p></td></tr></table><p>Depois.</p>]])
+        T.eq(b[1].cell, nil)
+        T.eq(b[2].text, "Preços"); T.eq(b[2].tableCaption, 1)
+        T.eq(b[3].text, "Ano"); T.eq(b[3].cell.table, 1); T.eq(b[3].cell.row, 1); T.eq(b[3].cell.col, 1)
+        T.eq(b[3].cell.head, true)
+        T.eq(b[6].text, "10"); T.eq(b[6].cell.row, 2); T.eq(b[6].cell.col, 2); T.eq(b[6].cell.head, false)
+        T.eq(b[7].text, "Depois."); T.eq(b[7].cell, nil)
     end,
     ["xhtml: notas com colchetes e noteref somem; sup sem link e link com palavras ficam"] = function()
-        T.eq(xhtml.blocks([[<p>dito<a href="#n12">[12]</a>.</p>]])[1].text, "dito.")
-        T.eq(xhtml.blocks([[<p>texto<a epub:type="noteref" href="#n">a</a> fim</p>]])[1].text, "texto fim")
-        T.eq(xhtml.blocks([[<p>texto<span role="doc-noteref">*</span> fim</p>]])[1].text, "texto fim")
+        T.eq(strip(xhtml.blocks([[<p>dito<a href="#n12">[12]</a>.</p>]])[1].text), "dito.")
+        T.eq(strip(xhtml.blocks([[<p>texto<a epub:type="noteref" href="#n">a</a> fim</p>]])[1].text), "texto fim")
+        T.eq(strip(xhtml.blocks([[<p>texto<span role="doc-noteref">*</span> fim</p>]])[1].text), "texto fim")
         T.eq(xhtml.blocks([[<p>10 m<sup>2</sup></p>]])[1].text, "10 m2")
         T.eq(xhtml.blocks([[<p>veja <a href="c.xhtml#x">o capítulo 2</a></p>]])[1].text, "veja o capítulo 2")
         T.eq(xhtml.blocks([[<p>ver <a href="c.xhtml">3</a></p>]])[1].text, "ver 3") -- sem "#": não é nota
@@ -130,7 +166,7 @@ return {
     end,
     ["xhtml: figure com figcaption e grupo do calibre com legenda e crédito"] = function()
         local f = xhtml.blocks([[<figure><img src="f.png"/><figcaption>Legenda <em>x</em></figcaption></figure>]])
-        T.eq(f[1].parts[1].figure, true); T.eq(f[2].text, "Legenda x"); T.eq(f[2].caption, "caption")
+        T.eq(f[1].parts[1].figure, true); T.eq(strip(f[2].text), "Legenda x"); T.eq(f[2].caption, "caption")
         T.eq(f[1].group, f[2].group)
         local g = xhtml.blocks([[<div class="group"><p class="image1"><img src="c.png"/></p>
             <p class="captiona">© Fulano</p><p class="caption">O imperador.</p></div><p>Texto.</p>]])
