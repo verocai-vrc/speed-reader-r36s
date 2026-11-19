@@ -89,7 +89,9 @@ end
 
 function love.update()
     local t = now()
-    for _, e in ipairs(inp:poll(t)) do app:button(e.name, e.rep, t) end
+    for _, e in ipairs(inp:poll(t)) do
+        if e.release then app:release(e.name, t) else app:button(e.name, e.rep, t) end
+    end
     if #actions > 0 then runActions(t) end
     app:update(t)
     if shotFile and #actions == 0 and t >= nextActionAt then
@@ -114,10 +116,10 @@ function love.draw()
 end
 
 function love.gamepadpressed(_, button) inp:gamepadPressed(button, now()) end
-function love.gamepadreleased(_, button) inp:gamepadReleased(button) end
+function love.gamepadreleased(_, button) inp:gamepadReleased(button, now()) end
 function love.gamepadaxis(_, axis, value) inp:gamepadAxis(axis, value, now()) end
 function love.keypressed(key) inp:keyPressed(key, now()) end
-function love.keyreleased(key) inp:keyReleased(key) end
+function love.keyreleased(key) inp:keyReleased(key, now()) end
 function love.focus(focused) if not focused then inp:reset() end end
 
 function love.quit()

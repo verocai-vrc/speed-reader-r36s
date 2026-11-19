@@ -1,32 +1,46 @@
--- Entrada: gamepad (botões e eixos) e teclado viram nomes lógicos, com repetição ao segurar.
+-- Entrada: gamepad (botões e eixos) e teclado viram nomes lógicos, com repetição ao segurar e eventos de soltar.
+-- O Select é modificador: o toque chega 500 ms depois de soltar (se o Start vier antes, é a saída), segurado
+-- 600 ms vira "selecthold", e Select + cima/baixo viram "select+up"/"select+down".
 local M = {}
 local I = {}
 I.__index = I
 
 local PAD = {
     a = "a", b = "b", x = "x", y = "y", dpup = "up", dpdown = "down", dpleft = "left", dpright = "right",
-    leftshoulder = "l1", rightshoulder = "r1", back = "select", start = "start",
+    leftshoulder = "l1", rightshoulder = "r1", back = "select", start = "start", leftstick = "l3",
+    rightstick = "r3",
 }
 local KEYS = {
     up = "up", down = "down", left = "left", right = "right", space = "a", escape = "b", backspace = "b",
     tab = "x", c = "y", ["return"] = "start", kpenter = "start", pageup = "l1", pagedown = "r1",
-    home = "l2", ["end"] = "r2", f1 = "select",
+    home = "l2", ["end"] = "r2", f1 = "select", v = "l3", n = "r3",
 }
 local REPEATS = { up = true, down = true, left = true, right = true, l1 = true, r1 = true }
 local PRESS, RELEASE = 0.6, 0.3
 M.QUIT_WINDOW_MS = 500
+M.SELECT_HOLD_MS = 600
+local SELECT_COMBO = { up = "select+up", down = "select+down" }
 
 function M.new(opts)
     opts = opts or {}
     return setmetatable({ delay = opts.delay or 350, interval = opts.interval or 90, holders = {}, held = {},
-        queue = {}, axisState = {}, lastSelect = nil }, I)
+        queue = {}, axisState = {} }, I)
 end
 
 function I:push(name, rep)
     self.queue[#self.queue + 1] = { name = name, rep = rep or false }
 end
 
+-- Toque do Select esperando a janela da saída: entra na fila quando vence.
+function I:flushSelectTap(now)
+    if self.selectTapAt and now >= self.selectTapAt then
+        self.selectTapAt = nil
+        self:push("select", false)
+    end
+end
+
 function I:press(name, source, now)
+    self:flushSelectTap(now)
     local h = self.holders[name]
     if h then
         h[source] = true
@@ -34,25 +48,36 @@ function I:press(name, source, now)
     end
     self.holders[name] = { [source] = true }
     self.held[name] = now + self.delay
-    self:push(name, false)
     if name == "select" then
-        self.lastSelect = now
+        self.selectDown, self.selectCombo, self.selectHoldSent = now, false, false
         if self.holders.start then self:push("quit", false) end
-    elseif name == "start" then
-        if self.holders.select or (self.lastSelect and now - self.lastSelect <= M.QUIT_WINDOW_MS) then
-            self.queue[#self.queue].name = "quit"
-            self.lastSelect = nil
-        end
+    elseif name == "start" and (self.holders.select or self.selectTapAt) then
+        self.selectTapAt, self.selectCombo = nil, true
+        self:push("quit", false)
+    elseif self.holders.select and SELECT_COMBO[name] then
+        self.selectCombo = true
+        self:push(SELECT_COMBO[name], false)
+        self.held[name] = nil -- sem repetição na combinação
+    else
+        if self.holders.select then self.selectCombo = true end
+        self:push(name, false)
     end
 end
 
-function I:release(name, source)
+function I:release(name, source, now)
     local h = self.holders[name]
     if not h then return end
     h[source] = nil
     if next(h) == nil then
         self.holders[name] = nil
         self.held[name] = nil
+        if name == "select" then
+            if not self.selectCombo and not self.selectHoldSent and now then
+                self.selectTapAt = now + M.QUIT_WINDOW_MS
+            end
+            self.selectDown = nil
+        end
+        self.queue[#self.queue + 1] = { name = name, release = true }
     end
 end
 
@@ -61,9 +86,9 @@ function I:gamepadPressed(button, now)
     if name then self:press(name, "pad", now) end
 end
 
-function I:gamepadReleased(button)
+function I:gamepadReleased(button, now)
     local name = PAD[button]
-    if name then self:release(name, "pad") end
+    if name then self:release(name, "pad", now) end
 end
 
 -- Liga/desliga um nome conforme o valor do eixo, com histerese 0,6 / 0,3.
@@ -74,7 +99,7 @@ function I:axisDirection(id, name, value, now)
         self:press(name, "axis:" .. id, now)
     elseif on and value < RELEASE then
         self.axisState[id] = false
-        self:release(name, "axis:" .. id)
+        self:release(name, "axis:" .. id, now)
     end
 end
 
@@ -97,13 +122,19 @@ function I:keyPressed(key, now)
     if name then self:press(name, "key", now) end
 end
 
-function I:keyReleased(key)
+function I:keyReleased(key, now)
     local name = KEYS[key]
-    if name then self:release(name, "key") end
+    if name then self:release(name, "key", now) end
 end
 
 -- Eventos desde a última chamada, incluindo as repetições devidas até `now`.
 function I:poll(now)
+    self:flushSelectTap(now)
+    if self.selectDown and not self.selectCombo and not self.selectHoldSent
+        and now - self.selectDown >= M.SELECT_HOLD_MS then
+        self.selectHoldSent = true
+        self:push("selecthold", false)
+    end
     for name, nextAt in pairs(self.held) do
         if REPEATS[name] then
             while now >= nextAt do
@@ -126,6 +157,7 @@ end
 -- Esquece tudo o que está pressionado (ao trocar de tela ou perder o foco).
 function I:reset()
     self.holders, self.held, self.axisState, self.queue = {}, {}, {}, {}
+    self.selectDown, self.selectTapAt = nil, nil
 end
 
 return M

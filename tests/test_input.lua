@@ -1,8 +1,15 @@
 local input = require("input")
 
-local function names(events)
+-- Nomes dos eventos de apertar ("*" = repetição); `all` inclui os de soltar, marcados com "^".
+local function names(events, all)
     local t = {}
-    for _, e in ipairs(events) do t[#t + 1] = e.name .. (e.rep and "*" or "") end
+    for _, e in ipairs(events) do
+        if e.release then
+            if all then t[#t + 1] = e.name .. "^" end
+        else
+            t[#t + 1] = e.name .. (e.rep and "*" or "")
+        end
+    end
     return table.concat(t, ",")
 end
 
@@ -25,7 +32,7 @@ return {
         i:gamepadPressed("leftshoulder", 100)
         i:gamepadPressed("back", 100)
         i:gamepadPressed("a", 100)
-        T.eq(names(i:poll(100)), "l1,select,a")
+        T.eq(names(i:poll(100)), "l1,a")
     end,
     ["repetição ao segurar direcional"] = function()
         local i = input.new({ delay = 350, interval = 90 })
@@ -61,21 +68,68 @@ return {
         i:gamepadAxis("leftx", 0.95, 50)
         T.eq(names(i:poll(60)), "right")
     end,
-    ["select + start saem"] = function()
+    ["select + start saem sem marcar nada"] = function()
         local i = input.new({ delay = 350, interval = 90 })
         i:gamepadPressed("back", 0)
         i:gamepadPressed("start", 10)
-        T.eq(names(i:poll(20)), "select,quit")
+        T.eq(names(i:poll(20)), "quit")
         local j = input.new({ delay = 350, interval = 90 })
         j:gamepadPressed("back", 0)
         j:gamepadReleased("back", 100)
         j:gamepadPressed("start", 400)
-        T.eq(names(j:poll(410)), "select,quit")
+        T.eq(names(j:poll(410)), "quit")
+        T.eq(names(j:poll(2000)), "")
         local k = input.new({ delay = 350, interval = 90 })
         k:gamepadPressed("back", 0)
         k:gamepadReleased("back", 100)
         k:gamepadPressed("start", 900)
         T.eq(names(k:poll(910)), "select,start")
+    end,
+    ["toque no select chega 500 ms depois de soltar"] = function()
+        local i = input.new()
+        i:gamepadPressed("back", 0)
+        T.eq(names(i:poll(10)), "")
+        i:gamepadReleased("back", 100)
+        T.eq(names(i:poll(599), true), "select^")
+        T.eq(names(i:poll(600)), "select")
+        T.eq(names(i:poll(2000)), "")
+    end,
+    ["select segurado com cima e baixo vira brilho, sem toque"] = function()
+        local i = input.new()
+        i:gamepadPressed("back", 0)
+        i:gamepadPressed("dpup", 100)
+        i:gamepadReleased("dpup", 150)
+        i:gamepadPressed("dpdown", 200)
+        T.eq(names(i:poll(210)), "select+up,select+down")
+        i:gamepadReleased("dpdown", 250)
+        i:gamepadReleased("back", 300)
+        T.eq(names(i:poll(2000)), "")
+    end,
+    ["select segurado 600 ms sem combinação: selecthold e, ao soltar, só o soltar"] = function()
+        local i = input.new()
+        i:gamepadPressed("back", 0)
+        T.eq(names(i:poll(599)), "")
+        T.eq(names(i:poll(700)), "selecthold")
+        T.eq(names(i:poll(800)), "")
+        i:gamepadReleased("back", 900)
+        T.eq(names(i:poll(2000), true), "select^")
+    end,
+    ["soltar um botão gera evento de soltar"] = function()
+        local i = input.new()
+        i:gamepadPressed("a", 0)
+        i:gamepadReleased("a", 100)
+        T.eq(names(i:poll(110), true), "a,a^")
+        i:keyPressed("tab", 200)
+        i:keyReleased("tab", 300)
+        T.eq(names(i:poll(310), true), "x,x^")
+    end,
+    ["cliques dos analógicos viram l3 e r3"] = function()
+        local i = input.new()
+        i:gamepadPressed("leftstick", 0)
+        i:gamepadPressed("rightstick", 0)
+        i:keyPressed("v", 0)
+        i:keyPressed("n", 0)
+        T.eq(names(i:poll(10)), "l3,r3")
     end,
     ["teclado"] = function()
         local i = input.new({ delay = 350, interval = 90 })
@@ -84,14 +138,16 @@ return {
             i:keyPressed(key, 0)
             i:keyReleased(key, 1)
         end
-        T.eq(names(i:poll(2)), "a,b,x,y,start,l1,r1,l2,r2,select,left,up")
+        T.eq(names(i:poll(2)), "a,b,x,y,start,l1,r1,l2,r2,left,up")
+        T.eq(names(i:poll(1000)), "select")
         i:keyPressed("backspace", 3)
         T.eq(names(i:poll(4)), "b")
     end,
     ["saida.gptk manda cada botão para a tecla do mesmo botão lógico"] = function()
         -- O gptokeyb roda junto com o app; se um botão virasse a tecla de outro, um aperto valeria dois.
-        local pads = { a = "a", b = "b", x = "x", y = "y", start = "start", back = "select", l1 = "leftshoulder",
-            r1 = "rightshoulder", up = "dpup", down = "dpdown", left = "dpleft", right = "dpright" }
+        local pads = { a = "a", b = "b", x = "x", y = "y", start = "start", back = "back", l1 = "leftshoulder",
+            r1 = "rightshoulder", up = "dpup", down = "dpdown", left = "dpleft", right = "dpright", l3 = "leftstick",
+            r3 = "rightstick" }
         local gptkNames = { esc = "escape", enter = "return" }
         local f = assert(io.open("app/saida.gptk"))
         local map = {}
@@ -107,8 +163,11 @@ return {
             local i = input.new()
             i:gamepadPressed(padButton, now)
             i:keyPressed(gptkNames[key] or key, now + 5)
-            local events = i:poll(now + 10)
-            T.eq(#events, 1, gpButton .. " -> " .. key)
+            i:gamepadReleased(padButton, now + 20)
+            i:keyReleased(gptkNames[key] or key, now + 25)
+            local events = i:poll(now + 2000)
+            T.eq(names(events), padButton == "back" and "select" or names({ events[1] }), gpButton .. " -> " .. key)
+            T.eq(#events, 2, gpButton .. " -> " .. key .. " (apertar e soltar)")
         end
         for _, trig in ipairs({ "l2", "r2" }) do
             T.ok(map[trig], "saida.gptk sem " .. trig)

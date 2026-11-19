@@ -1,4 +1,4 @@
--- Pilha de telas. Cada tela: enter(), update(now), draw(), button(name, rep, now), leave(),
+-- Pilha de telas. Cada tela: enter(), update(now), draw(), button(name, rep, now), release(name, now), leave(),
 -- e opcionalmente cover() (outra tela entrou por cima) e resume() (voltou a ser a do topo).
 local App = {}
 App.__index = App
@@ -37,6 +37,11 @@ function App:button(name, rep, now)
     if name == "quit" then return self:quit() end
     local top = self:top()
     if top and top.button then top:button(name, rep, now) end
+end
+
+function App:release(name, now)
+    local top = self:top()
+    if top and top.release then top:release(name, now) end
 end
 
 function App:update(now)

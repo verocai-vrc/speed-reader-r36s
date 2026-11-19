@@ -52,6 +52,16 @@ local function row(label)
 end
 
 return {
+    ["app: soltar um botão vai para a tela do topo"] = function()
+        local App = require("app")
+        local app = App.new({})
+        local got = {}
+        app:push({ release = function(_, name, now) got[#got + 1] = name .. "@" .. now end })
+        app:release("x", 5)
+        T.eq(table.concat(got, ","), "x@5")
+        app:push({}) -- tela sem release: ignora
+        app:release("a", 6)
+    end,
     ["leitura: parada na imagem abre a tela e A no fim continua da palavra seguinte"] = function()
         local r, pushed = readerWithImageAt(3)            -- livro "a b c d", imagem em 3
         r.session:play(0); r:update(200); r:update(400)
