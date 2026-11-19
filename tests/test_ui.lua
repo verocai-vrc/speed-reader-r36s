@@ -215,7 +215,7 @@ return {
     end,
     ["ajustes: mostrar imagens e pausa na virada de página"] = function()
         local cfg = { showImages = true, pageDelayMs = 300 }
-        local img, page = row("Mostrar imagens"), row("Pausa na virada de página")
+        local img, page = row("Parar em imagens e tabelas"), row("Pausa na virada de página")
         img.change(cfg, 1); T.eq(cfg.showImages, false); T.eq(img.value(cfg), "Não")
         page.change(cfg, 1); T.eq(cfg.pageDelayMs, 350)
         cfg.pageDelayMs = 0; T.eq(page.value(cfg), "Desligada"); page.change(cfg, -1); T.eq(cfg.pageDelayMs, 0)
@@ -260,6 +260,36 @@ return {
         s:button("left"); T.eq(s.k, 1)
         s:button("right"); s:button("right"); s:button("right"); T.eq(s.k, 3)
         s:button("x"); T.eq(jumped, 20); T.eq(popped, 1)
+    end,
+    ["tabela: colunas pela largura do conteúdo, no máximo 280, com quebra"] = function()
+        local tv = require("table_view")
+        local font = require("draw").ui(18) -- fonte falsa: 10 px por byte
+        local l = tv.layout({ { "abcde", "palavra palavra palavra palavra palavra" }, { "x", "y" } }, font, 280)
+        T.eq(l.colW[1], 50); T.eq(l.colW[2], 280)
+        T.eq(#l.lines[1][2], 2); T.eq(l.lines[1][2][1], "palavra palavra palavra")
+        T.ok(l.rowH[1] > l.rowH[2])
+        T.eq(l.width, 50 + 280 + 2 * 2 * tv.PAD_X)
+    end,
+    ["tabela: linha com menos células e palavra enorme não quebram"] = function()
+        local tv = require("table_view")
+        local l = tv.layout({ { "a", "b", "c" }, { "d" }, { string.rep("z", 60) } }, require("draw").ui(18), 280)
+        T.eq(#l.colW, 3); T.eq(#l.lines[2][3], 0)
+        for _, line in ipairs(l.lines[3][1]) do T.ok(#line * 10 <= 280, line) end
+    end,
+    ["imagem: parada de tabela não carrega imagem; L1/R1 mudam a letra"] = function()
+        local loads = 0
+        local s = require("image_screen").new({ images = { { n = 4, kind = "table", head = 1, caption = "Preços",
+            rows = { { "Ano", "Preço" }, { "1990", "10" } } } }, total = 9, bookPath = "x",
+            load = function() loads = loads + 1 end, onDone = function() end })
+        s.app = { pop = function() end }
+        s.ctx = { cfg = store.DEFAULT_CONFIG, held = function() return false end, theme = function() return {} end }
+        s:enter()
+        T.eq(loads, 0); T.ok(s.table)
+        T.eq(s.tableSize, 2)
+        s:button("r1"); T.eq(s.tableSize, 3); s:button("r1"); T.eq(s.tableSize, 3)
+        s:button("l1"); s:button("l1"); s:button("l1"); T.eq(s.tableSize, 1)
+        T.eq(require("image_screen").counterText({ kind = "table", n = 4 }, 9), "Tabela 4 de 9")
+        T.eq(require("image_screen").counterText({ n = 2 }, 9), "2 de 9")
     end,
     ["imagem: B pula e erro de carga não trava"] = function() -- Review Focus 1
         local done
