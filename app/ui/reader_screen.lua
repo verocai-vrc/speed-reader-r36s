@@ -1,4 +1,5 @@
 -- Leitura RSVP: uma palavra por vez, com o centro da letra de foco na âncora.
+local bookmarks = require("bookmarks")
 local draw = require("draw")
 local pacing = require("pacing")
 local paging = require("paging")
@@ -38,6 +39,7 @@ function M:enter()
     self.item.oldWords = nil
     if cfg.resumeContext then index = self.book:sentenceStart(index) end -- retoma do começo da frase
     self.session = session.new(self.book, cfg, index)
+    self.marks = bookmarks.load(store.dir, self.item.key)
     cfg.lastBook = self.item.rel
     store:saveConfig(cfg)
     self.batteryAt = -math.huge
@@ -56,6 +58,20 @@ function M:leave()
     self.session:pause()
     self:save(self.ctx.now())
     self.ctx.store:saveConfig(self.ctx.cfg)
+end
+
+-- Grava as marcas do livro e o texto legível delas.
+function M:saveMarks()
+    local book = self.book
+    bookmarks.save(self.ctx.store.dir, self.item.key, self.marks, {
+        title = book.title ~= "" and book.title or self.item.title, author = book.author or "",
+        label = function(i) return require("navigate_screen").place(book, i) end,
+    })
+end
+
+-- A frase da palavra atual está marcada?
+function M:marked()
+    return bookmarks.find(self.marks, self.book:sentenceStart(self.session:index())) ~= nil
 end
 
 -- Outra tela entrou por cima: pausa e grava.
@@ -175,12 +191,11 @@ function M:button(name, rep, now)
     elseif name == "l2" then s:chapter(-1)
     elseif name == "r2" then s:chapter(1)
     elseif name == "x" and not rep then self.xDownAt, self.xWasPlaying = now, s:playing()
-    elseif name == "y" and not rep then
-        if #self.book.chapters == 0 then
-            self.app:push(require("message_screen").new("Este livro não tem capítulos marcados."))
-        else
-            self.app:push(require("chapters_screen").new(self))
-        end
+    elseif name == "y" and not rep then self.app:push(require("navigate_screen").new(self))
+    elseif name == "select" and self.book:count() > 0 then
+        local added = bookmarks.toggle(self.marks, self.book, s:index(), os.time())
+        self:saveMarks()
+        self:showToast(added and "Marcado" or "Marca removida", now)
     elseif name == "r3" and not rep then
         local notes = M.notesNear(self.book, s:index())
         if #notes == 0 then
@@ -219,11 +234,16 @@ function M.contextText(book, i)
     return table.concat(book.words, " ", prev, start - 1)
 end
 
+-- "22 min", "1h05" (no mínimo 1 min).
+function M.minutesText(ms)
+    local minutes = math.max(1, math.ceil(ms / 60000))
+    if minutes >= 60 then return string.format("%dh%02d", math.floor(minutes / 60), minutes % 60) end
+    return minutes .. " min"
+end
+
 -- "Capítulo 4 de 22 · 22 min": o tempo do capítulo no ppm atual.
 function M.cardLine(c, total, ms)
-    local minutes = math.max(1, math.ceil(ms / 60000))
-    local t = minutes >= 60 and string.format("%dh%02d", math.floor(minutes / 60), minutes % 60) or (minutes .. " min")
-    return string.format("Capítulo %d de %d · %s", c, total, t)
+    return string.format("Capítulo %d de %d · %s", c, total, M.minutesText(ms))
 end
 
 -- ===== desenho =====
@@ -357,6 +377,13 @@ function M:phantoms(font, x, w)
     return table.concat(before, " "), table.concat(after, " "), space
 end
 
+-- Fita de marcador pendurada no canto superior direito (a frase atual está marcada).
+function M:drawRibbon(t)
+    local x, w, h = draw.W - 17, 12, 26
+    draw.color(t.accent)
+    love.graphics.polygon("fill", x, 0, x + w, 0, x + w, h, x + w / 2, h - 6, x, h)
+end
+
 -- Cartão de capítulo no lugar da palavra: o título (até 3 linhas) e "Capítulo 4 de 22 · 22 min".
 function M:drawCard(t, c, cy)
     local cfg, s = self.ctx.cfg, self.session
@@ -461,13 +488,14 @@ function M:draw()
     if note then draw.text(draw.ui(18), note, draw.MARGIN, cy + half + 22, draw.W - 2 * draw.MARGIN, "center", t.muted) end
 
     if not playing then
-        local hints = { { "A", "ler" }, { "X", "página" }, { "Y", "capítulos" } }
+        local hints = { { "A", "ler" }, { "X", "página" }, { "Y", "navegar" } }
         if #M.notesNear(self.book, i) > 0 then hints[#hints + 1] = { "R3", "nota" } end
         hints[#hints + 1] = { "Start", "ajustes" }
         hints[#hints + 1] = { "B", M.backLabel(self.ctx) }
         draw.hints(hints, t, draw.H - 70)
     end
     self:drawBottom(t, playing, now)
+    if self:marked() then self:drawRibbon(t) end
     if self.toast and now < self.toast.untilT then draw.toast(self.toast.text, t) end
     if self.peeking and self.peekView then self.peekView:draw() end
 end

@@ -64,6 +64,14 @@ local function row(label)
 end
 
 return {
+    ["leitura: Select marca a frase atual e desmarca"] = function()
+        local r = readerFor(sentences())
+        r.session:seek(4)
+        r:button("select", false, 10)
+        T.eq(#r.marks, 1); T.eq(r.marks[1].index, 3); T.eq(r.toast.text, "Marcado"); T.ok(r:marked())
+        r:button("select", false, 20)
+        T.eq(#r.marks, 0); T.eq(r.toast.text, "Marca removida"); T.ok(not r:marked())
+    end,
     ["leitura: toque em X abre a página ao soltar"] = function()
         local r, pushed = readerFor(sentences())
         r:button("x", false, 100)
@@ -239,6 +247,19 @@ return {
         s.app = { pop = function() end }; s.ctx = { cfg = {}, held = function() return false end, theme = function() return {} end }
         s:enter(); s:button("a"); s:button("a"); T.eq(released, 2)
         s:button("a"); T.eq(table.concat(done, ","), "fim")
+    end,
+    ["imagem: galeria começa na escolhida, ←/→ passam e X vai até o texto"] = function()
+        local jumped, popped = nil, 0
+        local fake = function() return { getWidth = function() return 640 end, getHeight = function() return 400 end } end
+        local s = require("image_screen").new({ images = { { n = 1, at = 3 }, { n = 2, at = 9 }, { n = 3, at = 20 } },
+            total = 3, bookPath = "x", load = fake, start = 2, gallery = true, onJump = function(at) jumped = at end })
+        s.app = { pop = function() popped = popped + 1 end }
+        s.ctx = { cfg = {}, held = function() return false end, theme = function() return {} end }
+        s:enter(); T.eq(s.k, 2)
+        s:button("left"); T.eq(s.k, 1)
+        s:button("left"); T.eq(s.k, 1)
+        s:button("right"); s:button("right"); s:button("right"); T.eq(s.k, 3)
+        s:button("x"); T.eq(jumped, 20); T.eq(popped, 1)
     end,
     ["imagem: B pula e erro de carga não trava"] = function() -- Review Focus 1
         local done

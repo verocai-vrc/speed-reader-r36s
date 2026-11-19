@@ -154,6 +154,25 @@ function M.header(title, theme, right)
     love.graphics.line(M.MARGIN, 48, M.W - M.MARGIN, 48)
 end
 
+-- Cabeçalho com abas (a ativa sublinhada na cor de destaque) e um texto opcional à direita.
+function M.tabs(labels, active, theme, right)
+    local f, small = M.ui(20), M.ui(18)
+    local x = M.MARGIN
+    for k, label in ipairs(labels) do
+        local w = f:getWidth(label)
+        M.print(f, label, x, 16, k == active and theme.foreground or theme.subtle)
+        if k == active then
+            M.color(theme.accent)
+            love.graphics.rectangle("fill", x, 44, w, 3, 1, 1)
+        end
+        x = x + w + 22
+    end
+    if right then M.print(small, right, M.W - M.MARGIN - small:getWidth(right), 18, theme.subtle) end
+    M.color(theme.outline)
+    love.graphics.setLineWidth(1)
+    love.graphics.line(M.MARGIN, 48, M.W - M.MARGIN, 48)
+end
+
 -- Lista rolável. `rows` = itens; `render(item, x, y, w, h, selected)`.
 function M.list(rows, selected, top, y0, rowH, visible, theme, render)
     for k = 0, visible - 1 do

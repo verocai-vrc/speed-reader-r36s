@@ -1,5 +1,7 @@
 -- Imagem do livro: a figura inteira ajustada à tela, legenda e crédito embaixo, zoom em L1/R1 e movimento pelo
 -- direcional ou analógico. A passa para a próxima imagem (ou volta a ler depois da última); B volta a ler.
+-- Galeria (opts.gallery, aberta pelo Navegar): começa em opts.start, ←/→ passam de uma para outra (sem zoom),
+-- X vai até aquele ponto do texto (opts.onJump(at)) e B volta ao Navegar.
 local draw = require("draw")
 
 local M = {}
@@ -55,11 +57,11 @@ function M.loadImage(bookPath, path)
 end
 
 function M.new(opts)
-    return setmetatable({ opts = opts, k = 1 }, M)
+    return setmetatable({ opts = opts, k = opts.start or 1 }, M)
 end
 
 function M:enter()
-    self:show(1)
+    self:show(math.max(1, math.min(self.k, #self.opts.images)))
 end
 
 function M:releaseImage()
@@ -84,7 +86,7 @@ function M:finish(reason)
     if self.finished then return end
     self.finished = true
     self.app:pop()
-    self.opts.onDone(reason)
+    if self.opts.onDone then self.opts.onDone(reason) end
 end
 
 -- Legenda (até 5 linhas; depois fonte menor; depois reticências), crédito e a área que sobra para a imagem.
@@ -134,6 +136,13 @@ function M:button(name)
         if self.k < #self.opts.images then self:show(self.k + 1) else self:finish("fim") end
     elseif name == "b" then
         self:finish("pular")
+    elseif self.opts.gallery and (name == "left" or name == "right") and self.zoom == 1 then
+        local k = self.k + (name == "right" and 1 or -1)
+        if k >= 1 and k <= #self.opts.images then self:show(k) end
+    elseif self.opts.gallery and name == "x" and not self.finished then
+        self.finished = true
+        self.app:pop()
+        self.opts.onJump(self.opts.images[self.k].at)
     elseif (name == "l1" or name == "r1") and self.image then
         self.zoom = math.max(1, math.min(#M.ZOOMS, self.zoom + (name == "r1" and 1 or -1)))
         self:clamp()
@@ -158,6 +167,7 @@ end
 function M:drawHints(t)
     local last = self.k >= #self.opts.images
     local list = { { "A", last and "continuar" or "próxima" }, { "B", "voltar à leitura" }, { "L1/R1", "zoom" } }
+    if self.opts.gallery then list = { { "lr", "outra" }, { "X", "ir para o texto" }, { "L1/R1", "zoom" }, { "B", "voltar" } } end
     local f = draw.ui(16)
     local x, y = draw.MARGIN, M.FOOTER_Y
     for _, h in ipairs(list) do
