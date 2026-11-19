@@ -57,6 +57,7 @@ function love.load(arg)
             return theme.get(theme.active(cfg, hour))
         end,
         brightness = require("brightness").new({ run = run }),
+        stats = require("stats").load(p.data),
     }
     app = App.new(ctx)
     ctx.app = app

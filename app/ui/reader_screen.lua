@@ -5,6 +5,7 @@ local pacing = require("pacing")
 local paging = require("paging")
 local relocate = require("relocate")
 local session = require("session")
+local stats = require("stats")
 local storelib = require("store")
 local utf8util = require("utf8util")
 
@@ -18,6 +19,7 @@ M.BATTERY_FILE = "/sys/class/power_supply/battery/capacity"
 M.BATTERY_STATUS_FILE = "/sys/class/power_supply/battery/status"
 M.BATTERY_WARNING_MS = 4000
 M.LEVEL_MS = 1500
+M.SUMMARY_MIN_MS = 60000 -- resumo da sessão só depois de 1 min lendo
 M.BATTERY_EVERY_MS = 30000
 M.WPM_FEEDBACK_MS = 1500
 M.PAGE_NOTICE_MS = 1500
@@ -44,6 +46,8 @@ function M:enter()
     if cfg.resumeContext then index = self.book:sentenceStart(index) end -- retoma do começo da frase
     self.session = session.new(self.book, cfg, index)
     self.marks = bookmarks.load(store.dir, self.item.key)
+    self.sessionMs, self.sessionWords, self.timerMs = 0, 0, 0
+    self.startChapter = self.book:chapterOf(index)
     cfg.lastBook = self.item.rel
     store:saveConfig(cfg)
     self.batteryAt = -math.huge
@@ -67,10 +71,54 @@ function M:save(now)
     s:saved(now)
 end
 
+-- "Nesta leitura: 24 min · 7.200 palavras · cap. 3–5" (sem capítulo se o livro não tem).
+function M.summaryText(ms, words, c1, c2)
+    local text = "Nesta leitura: " .. math.max(1, math.floor(ms / 60000 + 0.5)) .. " min · "
+        .. stats.thousands(words) .. " palavras"
+    if c1 and c2 then text = text .. " · cap. " .. (c1 == c2 and c1 or (c1 .. "–" .. c2)) end
+    return text
+end
+
 function M:leave()
     self.session:pause()
-    self:save(self.ctx.now())
+    local now = self.ctx.now()
+    self:collectStats()
+    self:save(now)
     self.ctx.store:saveConfig(self.ctx.cfg)
+    if self.ctx.stats then self.ctx.stats:save() end
+    if self.sessionMs >= M.SUMMARY_MIN_MS and not self.ctx.direct then
+        self.ctx.sessionSummary = M.summaryText(self.sessionMs, self.sessionWords, self.startChapter,
+            self.book:chapterOf(self.session:index()))
+    end
+end
+
+-- Tempo lendo e palavras desde a última vez: para o resumo, o timer e as estatísticas do dia.
+function M:collectStats()
+    local ms, words = self.session:takeReadingStats()
+    if ms == 0 and words == 0 then return end
+    self.sessionMs, self.sessionWords = self.sessionMs + ms, self.sessionWords + words
+    self.timerMs = self.timerMs + ms
+    if self.ctx.stats then self.ctx.stats:add(stats.day(os.time()), ms, words) end
+end
+
+-- Timer de leitura: ao chegar, pede pausa no fim do parágrafo; ao continuar, a contagem recomeça.
+function M:checkTimer(now)
+    local s, minutes = self.session, self.ctx.cfg.readingTimerMin or 0
+    if self.timerHit then
+        if not s:playing() then self.timerStopped = true
+        elseif self.timerStopped then self.timerHit, self.timerStopped, self.timerMs = false, false, 0 end
+    elseif minutes > 0 and s:playing() and self.timerMs >= minutes * 60000 then
+        s:requestPause(now, "paragrafo")
+        self.timerHit = true
+    end
+end
+
+-- Aviso do timer enquanto a leitura está parada por ele, ou nil.
+function M:timerNote()
+    if self.timerHit and not self.session:playing() then
+        return (self.ctx.cfg.readingTimerMin or 0) .. " min de leitura · A continua"
+    end
+    return nil
 end
 
 -- Grava as marcas do livro e o texto legível delas.
@@ -106,6 +154,15 @@ function M:update(now)
         self.peekView = view
     end
     s:update(now)
+    self:collectStats()
+    self:checkTimer(now)
+    if s:atEnd() and not self.finishRecorded then
+        -- chegou ao fim: livro terminado no progresso e nas estatísticas
+        self.finishRecorded, self.finished = true, true
+        local title = self.book.title ~= "" and self.book.title or self.item.title
+        if self.ctx.stats then self.ctx.stats:finish(self.item.key, title, os.time()); self.ctx.stats:save() end
+        self:save(now)
+    end
     self:battery(now)
     local at = s:takeImageStop()
     if at then
@@ -115,7 +172,10 @@ function M:update(now)
             bookPath = self.item.path, onDone = function() s:continueAfterImages(at, self.ctx.now()) end }))
         return
     end
-    if s:shouldSave(now) then self:save(now) end
+    if s:shouldSave(now) then
+        self:save(now)
+        if self.ctx.stats and self.ctx.stats.dirty then self.ctx.stats:save() end
+    end
 end
 
 function M:showToast(text, now)
@@ -536,6 +596,7 @@ function M:draw()
     local pending = s:pausePending()
     if card then note = nil
     elseif s:atEnd() then note = "Fim do livro · A recomeça"
+    elseif self:timerNote() then note = self:timerNote()
     elseif pending then note = pending == "paragrafo" and "pausa no fim do parágrafo" or "pausa no fim da frase"
     elseif playing and self.wpmUntil and now < self.wpmUntil then note = cfg.wpm .. " ppm" end
     if note then draw.text(draw.ui(18), note, draw.MARGIN, cy + half + 22, draw.W - 2 * draw.MARGIN, "center", t.muted) end

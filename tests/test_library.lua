@@ -102,4 +102,21 @@ return {
         s:enter()
         T.eq(#s.actions, 2); T.eq(s.actions[1].label, "Ler"); T.eq(s.actions[2].label, "Marcar como lido")
     end,
+    ["biblioteca: resumo da sessão aparece ao voltar; um botão só fecha o cartão; Y abre estatísticas"] = function()
+        local root = tempDir()
+        fsutil.mkdirp(root .. "/books")
+        local pushed = {}
+        local s = require("library_screen").new()
+        local ctx = { paths = { books = root .. "/books" }, store = store.new(root .. "/dados"), cfg = {},
+            now = function() return 1000 end, sessionSummary = "Nesta leitura: 2 min" }
+        s.ctx = ctx
+        s.app = { push = function(_, scr) pushed[#pushed + 1] = scr end, quit = function() end }
+        s:enter()
+        s:resume()
+        T.eq(s.summary.text, "Nesta leitura: 2 min"); T.eq(ctx.sessionSummary, nil)
+        s:button("y")
+        T.eq(s.summary, nil); T.eq(#pushed, 0)
+        s:button("y")
+        T.ok(pushed[1] and pushed[1].isStats)
+    end,
 }

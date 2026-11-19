@@ -68,12 +68,7 @@ function M:button(name)
     end
 end
 
--- 123456 → "123.456"
-function M.thousands(n)
-    local s = tostring(math.floor(n))
-    local out = s:reverse():gsub("(%d%d%d)", "%1."):reverse()
-    return (out:gsub("^%.", ""))
-end
+M.thousands = require("stats").thousands
 
 local function sizeText(bytes)
     if bytes >= 1024 * 1024 then return (string.format("%.1f MB", bytes / 1048576):gsub("%.", ",")) end

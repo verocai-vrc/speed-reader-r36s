@@ -105,6 +105,44 @@ return {
         T.ok(seen["inacreditável!"]); T.ok(seen["frente."])
         T.ok(s.preview:playing() or s.preview:atEnd())
     end,
+    ["leitura: timer de 5 min pede pausa no fim do parágrafo e avisa"] = function()
+        local b = bookbuilder.new()
+        for _ = 1, 40 do b:paragraph(string.rep("casa ", 99) .. "fim.") end
+        local r = readerFor(b:build({ title = "T" }), nil, { readingTimerMin = 5 })
+        r.session:play(0)
+        local t, asked = 0, false
+        while t < 12 * 60000 and (r.session:playing()) do
+            t = t + 1000
+            r:update(t)
+            if r.session:pausePending() == "paragrafo" then asked = true end
+        end
+        T.ok(asked, "não pediu pausa no parágrafo")
+        T.ok(not r.session:playing())
+        local i = r.session:index()
+        T.ok(r.book:paragraphOf(i) ~= r.book:paragraphOf(i + 1), "não parou no fim do parágrafo")
+        T.eq(r:timerNote(), "5 min de leitura · A continua")
+        r:button("a", false, t + 10)
+        r:update(t + 20)
+        T.eq(r:timerNote(), nil)
+    end,
+    ["leitura: resumo da sessão"] = function()
+        local Reader = require("reader_screen")
+        T.eq(Reader.summaryText(24 * 60000, 7200, 3, 5), "Nesta leitura: 24 min · 7.200 palavras · cap. 3–5")
+        T.eq(Reader.summaryText(61000, 300, 2, 2), "Nesta leitura: 1 min · 300 palavras · cap. 2")
+        T.eq(Reader.summaryText(61000, 300, nil, nil), "Nesta leitura: 1 min · 300 palavras")
+    end,
+    ["leitura: sair depois de 1 min lendo deixa o resumo para a biblioteca"] = function()
+        local b = bookbuilder.new()
+        for _ = 1, 5 do b:paragraph(string.rep("casa ", 99) .. "fim.") end
+        local r = readerFor(b:build({ title = "T" }))
+        r.session:play(0)
+        for t = 1000, 70000, 1000 do r:update(t) end
+        r:leave()
+        T.ok(r.ctx.sessionSummary and r.ctx.sessionSummary:find("^Nesta leitura: "), tostring(r.ctx.sessionSummary))
+        local r2 = readerFor(sentences())
+        r2:leave()
+        T.eq(r2.ctx.sessionSummary, nil)
+    end,
     ["mapa dos botões: desenha por cima da leitura e como tela"] = function()
         local g = love.graphics
         local mt = getmetatable(g)

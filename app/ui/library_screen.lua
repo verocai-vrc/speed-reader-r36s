@@ -9,6 +9,7 @@ M.__index = M
 M.ROW_H, M.HEAD_H, M.Y0 = 60, 30, 56
 M.COVER_W, M.COVER_H = 40, 56
 M.BOTTOM = draw.H - 44
+M.SUMMARY_MS = 4000
 
 function M.new()
     return setmetatable({ selected = 1, top = 1, rows = {}, coverImages = {} }, M)
@@ -30,7 +31,15 @@ function M:scan()
 end
 
 function M:enter() self:scan() end
-function M:resume() self.selected, self.top = 1, 1; self:scan() end
+function M:resume()
+    self.selected, self.top = 1, 1
+    self:scan()
+    -- resumo da leitura que acabou de fechar: 4 s ou até um botão
+    if self.ctx.sessionSummary then
+        self.summary = { text = self.ctx.sessionSummary, untilT = self.ctx.now() + M.SUMMARY_MS }
+        self.ctx.sessionSummary = nil
+    end
+end
 
 function M:leave()
     for _, img in pairs(self.coverImages) do if img and img.release then img:release() end end
@@ -68,6 +77,11 @@ end
 function M:pageSize() return math.max(1, math.floor((M.BOTTOM - M.Y0) / M.ROW_H) - 1) end
 
 function M:button(name)
+    if self.summary then
+        local open = self.ctx.now() < self.summary.untilT
+        self.summary = nil
+        if open then return end -- o botão só fecha o cartão
+    end
     local row = self.rows[self.selected]
     if name == "up" then self:move(-1)
     elseif name == "down" then self:move(1)
@@ -77,6 +91,7 @@ function M:button(name)
         self.app:push(require("loading_screen").new(row.item))
     elseif name == "x" and row and row.item then
         self.app:push(require("details_screen").new(row.item))
+    elseif name == "y" then self.app:push(require("stats_screen").new())
     elseif name == "start" then self.app:push(require("settings_screen").new())
     elseif name == "b" then self.app:quit()
     end
@@ -187,7 +202,21 @@ function M:draw()
         draw.color(t.subtle)
         love.graphics.rectangle("fill", draw.W - 8, M.Y0 + (trackH - 24) * frac, 3, 24)
     end
-    draw.hints({ { "A", "abrir" }, { "X", "detalhes" }, { "lr", "página" }, { "Start", "ajustes" }, { "B", "sair" } }, t)
+    draw.hints({ { "A", "abrir" }, { "X", "detalhes" }, { "Y", "estatísticas" }, { "Start", "ajustes" },
+        { "B", "sair" } }, t)
+    if self.summary and self.ctx.now() < self.summary.untilT then self:drawSummary(t) end
+end
+
+function M:drawSummary(t)
+    local f = draw.ui(18)
+    local w = math.min(draw.W - 2 * draw.MARGIN, f:getWidth(self.summary.text) + 48)
+    local h = 56
+    local x, y = math.floor((draw.W - w) / 2), draw.H - 44 - h - 16
+    draw.color(t.surfaceActive)
+    love.graphics.rectangle("fill", x, y, w, h, 12, 12)
+    draw.color(t.accent)
+    love.graphics.rectangle("fill", x, y, 4, h, 2, 2)
+    draw.text(f, self.summary.text, x + 16, y + (h - f:getHeight()) / 2, w - 32, "center", t.foreground)
 end
 
 return M
