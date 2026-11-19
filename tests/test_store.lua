@@ -18,6 +18,13 @@ local function writeFile(path, s)
 end
 
 return {
+    ["configuração: padrões da rodada 2"] = function()
+        local d = require("store").DEFAULT_CONFIG
+        T.eq(d.softStart, false); T.eq(d.chapterCard, true); T.eq(d.chapterPause, false)
+        T.eq(d.resumeContext, true); T.eq(d.aButton, "alterna"); T.eq(d.longWords, "dividir")
+        T.eq(d.readingTimerMin, 0); T.eq(d.nightTheme, ""); T.eq(d.nightStart, 21); T.eq(d.nightEnd, 7)
+        T.eq(d.esCovers, true)
+    end,
     ["cache v2: páginas e imagens de ida e volta; virtuais não são gravadas"] = function()
         local s = store.new(tempDir())
         local b = bookbuilder.new()

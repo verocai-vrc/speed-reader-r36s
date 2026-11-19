@@ -1,5 +1,7 @@
 -- Sessão de leitura: posição, relógio e navegação sobre um Book. Porta ReadingLoop::update do Nano,
 -- com recuperação de até 4 palavras por quadro e realinhamento do relógio depois disso.
+-- O que não é do Nano fica por fora da fórmula: início suave e repetição lenta passam outro ppm a
+-- pacing.wordDurationMs; cartão de capítulo e virada de página somam pausa à duração.
 local pacing = require("pacing")
 
 local M = {}
@@ -8,11 +10,15 @@ S.__index = S
 
 M.MAX_CATCH_UP = 4
 M.SAVE_INTERVAL_MS = 10000
+M.CARD_MS = 1500
+M.SOFT_START_MS, M.SOFT_START_FROM = 5000, 0.8
+M.SLOW_FACTOR = 0.75
+M.RESUME_CONTEXT_MS = 120000
 
 function M.new(book, cfg, startIndex)
     local n = book:count()
     local self = setmetatable({ book = book, cfg = cfg, n = n, i = 1, last = 0, isPlaying = false,
-        isDirty = false, lastSave = 0, endReached = false }, S)
+        isDirty = false, lastSave = 0, endReached = false, statMs = 0, statWords = 0 }, S)
     self.i = math.max(1, math.min(startIndex or 1, math.max(n, 1)))
     self.savedChapter = book:chapterOf(self.i)
     return self
@@ -24,22 +30,83 @@ function S:playing() return self.isPlaying end
 function S:atEnd() return self.endReached end
 function S:dirty() return self.isDirty end
 
+-- ppm efetivo da palavra atual: o escolhido, com o início suave (pela hora em que a palavra começou) e a
+-- repetição lenta.
+function S:effectiveWpm()
+    local wpm, f = self.cfg.wpm, 1
+    if self.cfg.softStart and self.playStart then
+        local t = math.max(0, self.last - self.playStart)
+        if t < M.SOFT_START_MS then f = M.SOFT_START_FROM + (1 - M.SOFT_START_FROM) * t / M.SOFT_START_MS end
+    end
+    if self.slowUntil then f = f * M.SLOW_FACTOR end
+    if f == 1 then return wpm end
+    return math.max(pacing.WPM_MIN, math.floor(wpm * f + 0.5))
+end
+
 -- Duração da palavra atual, memorizada até mudar a posição ou a configuração de ritmo. A pausa da virada de
--- página entra na última palavra da página (o ritmo do Nano fica intacto: a pausa é somada por fora).
+-- página entra na última palavra da página e o cartão de capítulo na primeira do capítulo (o ritmo do Nano fica
+-- intacto: as pausas são somadas por fora).
 function S:duration()
     local c = self.cfg
     local pageDelay = c.pageDelayMs or 0
-    local key = self.i .. ":" .. c.wpm .. ":" .. c.longWordDelayMs .. ":" .. c.complexWordDelayMs .. ":"
-        .. c.punctuationDelayMs .. ":" .. pageDelay .. ":" .. tostring(c.showImages)
+    local wpm = self:effectiveWpm()
+    local card = (self.cardFor == self.i and not self.cardPaused) and M.CARD_MS or 0
+    local key = self.i .. ":" .. wpm .. ":" .. c.longWordDelayMs .. ":" .. c.complexWordDelayMs .. ":"
+        .. c.punctuationDelayMs .. ":" .. pageDelay .. ":" .. tostring(c.showImages) .. ":" .. card
     if self.durationKey ~= key then
         self.durationKey = key
-        local d = pacing.wordDurationMs(self.book.words[self.i], self.book.words[self.i + 1], c)
+        local pc = c
+        if wpm ~= c.wpm then pc = setmetatable({ wpm = wpm }, { __index = c }) end
+        local d = pacing.wordDurationMs(self.book.words[self.i], self.book.words[self.i + 1], pc) + card
         local k = self.book:pageStartsAt(self.i + 1)
         -- se a página nova começa com imagens, a parada nelas já é a pausa
         if k and k > 1 and not self:hasImagesAt(self.i + 1) then d = d + pageDelay end
         self.durationValue = d
     end
     return self.durationValue
+end
+
+-- A palavra i abre um capítulo que não é o primeiro?
+function S:chapterStartsAt(i)
+    local c = self.book:chapterOf(i)
+    return c ~= nil and c > 1 and self.book.chapters[c].first == i
+end
+
+-- Capítulo cujo cartão está na tela agora (só ao avançar para ele), ou nil.
+function S:cardChapter(now)
+    if self.cardFor ~= self.i then return nil end
+    if self.cardPaused or (self.isPlaying and now - self.last < M.CARD_MS) then return self.book:chapterOf(self.i) end
+    return nil
+end
+
+-- A leitura parou sozinha no começo de um capítulo ("Pausar no fim do capítulo").
+function S:pausedAtChapter() return self.cardPaused == true and self.cardFor == self.i end
+
+-- Volta ao início da frase (ou da anterior, já no início) e lê essa frase a 75% do ppm.
+function S:replaySlow(now)
+    if self.n == 0 then return end
+    local start = self.book:prevSentence(self.i)
+    self:seek(start)
+    local e = start
+    while e < self.n and not self.book:endsSentence(e) do e = e + 1 end
+    self:play(now)
+    self.slowUntil = e
+end
+
+function S:isSlow() return self.slowUntil ~= nil end
+
+-- Há quanto tempo a leitura está parada (math.huge se ainda não leu nesta sessão).
+function S:pausedFor(now)
+    if self.isPlaying then return 0 end
+    if not self.pausedAt then return math.huge end
+    return now - self.pausedAt
+end
+
+-- Tempo lendo (ms) e palavras avançadas desde a última chamada.
+function S:takeReadingStats()
+    local ms, words = self.statMs, self.statWords
+    self.statMs, self.statWords = 0, 0
+    return ms, words
 end
 
 -- Página em que a leitura acabou de entrar ao avançar, e quando (para o aviso). Saltos não contam.
@@ -64,6 +131,7 @@ function S:continueAfterImages(at, now)
     if at <= self.n then
         self:seek(at)
         self:play(now)
+        if self.cfg.chapterCard and self:chapterStartsAt(at) then self.cardFor = at end
         -- as imagens ficavam na virada de página: o aviso aparece ao voltar a ler
         local k = (self.cfg.pageDelayMs or 0) > 0 and self.book:pageStartsAt(at)
         if k and k > 1 then self.pageTurn = { page = self.book.pages[k], at = now } end
@@ -88,27 +156,49 @@ function S:play(now)
         self.isPlaying = false
         return
     end
+    if self.cfg.resumeContext and self:pausedFor(now) >= M.RESUME_CONTEXT_MS then
+        self:seek(self.book:sentenceStart(self.i))
+    end
+    if self.cardPaused then self.cardFor, self.cardPaused = nil, false end -- o cartão já ficou na tela
     self.isPlaying = true
     self.pendingPause = false
     self.last = now
+    self.playStart = now
+    self.lastTick = now
 end
 
-function S:pause()
+function S:pause(now)
     self.isPlaying = false
     self.pendingPause = false
+    self.pausedAt = now or self.lastTick or self.pausedAt
 end
 
-function S:pausePending() return self.pendingPause == true end
+-- Modo da pausa pedida que ainda espera ("frase" ou "paragrafo"), ou nil.
+function S:pausePending()
+    if self.pendingPause == "paragrafo" then return "paragrafo" end
+    if self.pendingPause then return "frase" end
+    return nil
+end
 
--- Pausa pedida pelo leitor. "frase" (padrão do Nano) termina a frase antes de parar; um segundo
--- pedido, ou o modo "imediata", para na hora.
+-- Pausa pedida pelo leitor. "frase" (padrão do Nano) termina a frase antes de parar; "paragrafo" (timer)
+-- termina o parágrafo; um segundo pedido, ou o modo "imediata", para na hora.
 function S:requestPause(now, mode)
     if not self.isPlaying then return end
-    if mode == "imediata" or self.pendingPause then
+    if mode == "imediata" or (self.pendingPause and mode ~= "paragrafo") then
         self:pause(now)
+    elseif mode == "paragrafo" then
+        self.pendingPause = self.pendingPause or "paragrafo"
     else
         self.pendingPause = true
     end
+end
+
+-- A pausa pedida acontece depois da palavra i?
+function S:pauseDue(i)
+    if self.pendingPause == "paragrafo" then
+        return i >= self.n or self.book:paragraphOf(i + 1) ~= self.book:paragraphOf(i)
+    end
+    return self.book:endsSentence(i)
 end
 
 function S:toggle(now)
@@ -117,6 +207,8 @@ end
 
 function S:update(now)
     if not self.isPlaying then return false end
+    if self.lastTick then self.statMs = self.statMs + math.min(1000, math.max(0, now - self.lastTick)) end
+    self.lastTick = now
     if self.clockReset then
         self.clockReset = false
         self.last = now
@@ -135,7 +227,7 @@ function S:update(now)
             end
             return changed
         end
-        if self.pendingPause and self.book:endsSentence(self.i) then
+        if self.pendingPause and self:pauseDue(self.i) then
             self:pause(now)
             return changed
         end
@@ -146,9 +238,20 @@ function S:update(now)
         end
         self.i = self.i + 1
         self.isDirty = true
+        self.statWords = self.statWords + 1
         changed = true
+        if self.slowUntil and self.i > self.slowUntil then self.slowUntil = nil end
         local k = (self.cfg.pageDelayMs or 0) > 0 and self.book:pageStartsAt(self.i)
         if k and k > 1 then self.pageTurn = { page = self.book.pages[k], at = now } end
+        if self:chapterStartsAt(self.i) then
+            if self.cfg.chapterPause then
+                self.cardFor, self.cardPaused = self.i, true
+                self:pause(now)
+                return changed
+            elseif self.cfg.chapterCard then
+                self.cardFor = self.i
+            end
+        end
     end
     if now - self.last >= self:duration() then self.last = now end
     return changed
@@ -161,6 +264,7 @@ function S:seek(i)
     self.i = i
     self.endReached = false
     self.clockReset = true
+    self.cardFor, self.cardPaused, self.slowUntil = nil, false, nil
     if moved then self.isDirty = true end
     return moved
 end

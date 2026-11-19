@@ -37,7 +37,129 @@ local function withImages(text, ats)
     return book
 end
 
+local pacing = require("pacing")
+
+-- Duração que o Nano daria à palavra i do livro com o ppm dado.
+local function nano(book, i, wpm)
+    return pacing.wordDurationMs(book.words[i], book.words[i + 1], cfg(wpm))
+end
+
 return {
+    ["ajustes novos desligados: duração idêntica à do Nano"] = function()
+        local book = make({ "Uma frase, com pausa. Outra palavra extraordinariamente longa!", "E o fim." })
+        local s = session.new(book, cfg(300, { pageDelayMs = 0, softStart = false, chapterCard = false }), 1)
+        for i = 1, book:count() do
+            s:seek(i)
+            T.eq(s:duration(), nano(book, i, 300), "palavra " .. i)
+        end
+    end,
+    ["início suave: começa em 80% do ppm e chega a 100% em 5 s"] = function()
+        local book = make({ string.rep("palavra ", 400) })
+        local s = session.new(book, cfg(300, { softStart = true }), 1)
+        s:play(0)
+        T.eq(s:duration(), nano(book, 1, 240))
+        for t = 0, 6000, 10 do s:update(t) end
+        T.eq(s:duration(), nano(book, s:index(), 300))
+        s:pause(6000); s:play(10000)
+        T.eq(s:duration(), nano(book, s:index(), 240), "recomeça suave depois da pausa")
+    end,
+    ["cartão de capítulo: 1500 ms ao avançar para o capítulo seguinte"] = function()
+        local book = make({ "a b", "c d" }, { "Um", "Dois" })
+        local s = session.new(book, cfg(300, { chapterCard = true }), 1)
+        s:play(0); s:update(200); s:update(400)
+        T.eq(s:index(), 3)
+        T.eq(s:duration(), 200 + session.CARD_MS)
+        T.eq(s:cardChapter(400), 2)
+        T.eq(s:cardChapter(1899), 2)
+        T.eq(s:cardChapter(1900), nil)
+        s:update(2099); T.eq(s:index(), 3)
+        s:update(2100); T.eq(s:index(), 4)
+    end,
+    ["cartão de capítulo: saltos e o primeiro capítulo não mostram"] = function()
+        local book = make({ "a b", "c d" }, { "Um", "Dois" })
+        local s = session.new(book, cfg(300, { chapterCard = true }), 1)
+        T.eq(s:cardChapter(0), nil)
+        s:chapter(1)
+        T.eq(s:index(), 3)
+        T.eq(s:cardChapter(0), nil)
+        T.eq(s:duration(), 200)
+    end,
+    ["pausar no fim do capítulo: para na 1ª palavra com o cartão"] = function()
+        local book = make({ "a b", "c d" }, { "Um", "Dois" })
+        local s = session.new(book, cfg(300, { chapterCard = true, chapterPause = true }), 1)
+        s:play(0); s:update(200); s:update(400)
+        T.eq(s:index(), 3)
+        T.ok(not s:playing())
+        T.ok(s:pausedAtChapter())
+        T.eq(s:cardChapter(5000), 2)
+        s:play(5000)
+        T.ok(not s:pausedAtChapter())
+        T.eq(s:duration(), 200)
+        s:update(5200); T.eq(s:index(), 4)
+    end,
+    ["repetir devagar: volta ao início da frase e lê a 75% só nela"] = function()
+        local book = make({ "Uma frase aqui. Outra frase ali. Mais uma." })
+        local s = session.new(book, cfg(300), 5)
+        s:replaySlow(0)
+        T.eq(s:index(), 4)
+        T.ok(s:playing()); T.ok(s:isSlow())
+        T.eq(s:duration(), nano(book, 4, 225))
+        local t = 0
+        while s:index() < 7 and t < 10000 do t = t + 10; s:update(t) end
+        T.eq(s:index(), 7)
+        T.ok(not s:isSlow()); T.ok(s:playing())
+        T.eq(s:duration(), nano(book, 7, 300))
+        T.eq(s.cfg.wpm, 300)
+    end,
+    ["repetir devagar no início da frase volta à anterior"] = function()
+        local book = make({ "Uma frase aqui. Outra frase ali. Mais uma." })
+        local s = session.new(book, cfg(300), 4)
+        s:replaySlow(0)
+        T.eq(s:index(), 1)
+    end,
+    ["pausa no fim do parágrafo"] = function()
+        local book = make({ "a b. c d.", "e f" })
+        local s = session.new(book, cfg(300), 1)
+        s:play(0)
+        s:requestPause(0, "paragrafo")
+        for t = 0, 5000, 10 do s:update(t) end
+        T.eq(s:index(), 4)
+        T.ok(not s:playing())
+    end,
+    ["contexto: play depois de 2 min parado volta ao início da frase"] = function()
+        local book = make({ "Uma frase aqui. Outra frase ali." })
+        local s = session.new(book, cfg(300, { resumeContext = true }), 5)
+        s:play(0)
+        T.eq(s:index(), 4, "a primeira leitura da sessão também volta")
+        s:seek(5); s:pause(100)
+        s:play(100 + 60000)
+        T.eq(s:index(), 5, "1 min parado não volta")
+        s:pause(60200)
+        s:play(60200 + session.RESUME_CONTEXT_MS)
+        T.eq(s:index(), 4)
+    end,
+    ["contexto desligado não volta"] = function()
+        local book = make({ "Uma frase aqui. Outra frase ali." })
+        local s = session.new(book, cfg(300), 5)
+        s:play(0); s:pause(0)
+        s:play(10 * 60000)
+        T.eq(s:index(), 5)
+    end,
+    ["contadores de leitura: tempo lendo e palavras avançadas"] = function()
+        local book = make({ string.rep("casa ", 50) })            -- 200 ms cada
+        local s = session.new(book, cfg(300), 1)
+        s:play(0)
+        for t = 0, 1000, 100 do s:update(t) end
+        local ms, words = s:takeReadingStats()
+        T.eq(ms, 1000); T.eq(words, 5)
+        ms, words = s:takeReadingStats()
+        T.eq(ms, 0); T.eq(words, 0)
+        s:pause(1000)
+        s:update(5000)
+        s:play(9000); s:update(9100)
+        ms = s:takeReadingStats()
+        T.eq(ms, 100, "tempo parado não conta")
+    end,
     ["página: a pausa entra só na virada, ao avançar"] = function()
         local book = withPages("a b c d", { 1, 3 })      -- páginas começam nas palavras 1 e 3
         local s = session.new(book, cfg(300, { pageDelayMs = 300 }), 1)

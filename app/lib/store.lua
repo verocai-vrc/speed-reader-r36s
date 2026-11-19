@@ -17,6 +17,11 @@ M.DEFAULT_CONFIG = {
     showChapter = "pausado", showProgress = "pausado", showStatus = "sempre", guides = "discretas",
     -- pausa curta ao virar a página e parada nas imagens do livro
     pageDelayMs = 300, showImages = true,
+    -- rodada 2: ritmo e leitura
+    softStart = false, chapterCard = true, chapterPause = false, resumeContext = true, aButton = "alterna",
+    longWords = "dividir", readingTimerMin = 0,
+    -- rodada 2: tela e sistema
+    nightTheme = "", nightStart = 21, nightEnd = 7, esCovers = true,
 }
 
 local function escape(s)
