@@ -6,9 +6,13 @@ local utf8util = require("utf8util")
 local bookbuilder = require("bookbuilder")
 local imagesize = require("imagesize")
 local paging = require("paging")
+local invisible = require("marks") -- marcas de itálico e nota ("marks" já é nome local de marcas de imagem)
 
 local M = {}
 M.DRM_MESSAGE = "Este livro tem DRM e não pode ser aberto."
+local NOTE_SYMBOLS = { ["*"] = true, ["**"] = true, ["***"] = true, ["†"] = true, ["‡"] = true, ["§"] = true,
+    ["††"] = true }
+local function isNoteSymbol(t) return NOTE_SYMBOLS[t] == true end
 M.PROGRESS_BLOCKS = 300 -- avisa o progresso dentro de documentos grandes
 
 local find, lower = string.find, string.lower
@@ -359,7 +363,7 @@ local function attachCaptions(blocks)
             for _, j in ipairs(idx) do
                 used[j] = true
                 local list = blocks[j].caption == "credit" and credit or caption
-                list[#list + 1] = blocks[j].text
+                list[#list + 1] = invisible.strip(blocks[j].text)
             end
             local m = marks[#marks]
             m.caption = table.concat(caption, " ")
@@ -404,6 +408,86 @@ local function coverInfo(opf, byId, opfDir)
 end
 
 -- Escolhe as imagens que param a leitura (spec 8.3) entre as marcas de imagem do livro.
+M.NOTE_MAX_CHARS = 2000
+M.NOTE_MAX_BLOCKS = 3
+
+-- Texto que é só o rótulo de uma nota ("81.", "[3]", "*"): a nota continua nos blocos seguintes.
+local function labelOnly(t)
+    t = t:match("^%s*(.-)%s*$")
+    return t:match("^[%[%(]?%d+[%]%)%.]?$") ~= nil or isNoteSymbol(t)
+end
+
+-- Texto de nota de cada bloco com âncora: o bloco, ou, se for só o rótulo, ele e os seguintes até outra âncora,
+-- um título, NOTE_MAX_BLOCKS blocos ou NOTE_MAX_CHARS caracteres.
+local function trim(t) return (t:match("^%s*(.-)%s*$")) end
+
+local function anchorTexts(blocks, docPath, out)
+    local prefix = lower(docPath) .. "#"
+    for k, block in ipairs(blocks) do
+        if block.anchors then
+            local text = trim(invisible.strip(block.text))
+            if labelOnly(text) then
+                local j = k + 1
+                while blocks[j] and j - k <= M.NOTE_MAX_BLOCKS - 1 and not blocks[j].anchors and not blocks[j].heading
+                    and #text < M.NOTE_MAX_CHARS do
+                    local t = trim(invisible.strip(blocks[j].text))
+                    if t ~= "" then text = text .. " " .. t end
+                    j = j + 1
+                end
+            end
+            if #text > M.NOTE_MAX_CHARS then text = text:sub(1, M.NOTE_MAX_CHARS):gsub("[\128-\191]*$", "") .. "…" end
+            for _, id in ipairs(block.anchors) do
+                local key = prefix .. id
+                if out[key] == nil then out[key] = text end
+            end
+        end
+    end
+end
+
+-- Tabelas do documento: { [id] = { rows = {{células}}, head = linhas de cabeçalho, caption, data = bool } }.
+-- De dados: pelo menos 2 linhas com pelo menos 2 células.
+local function tablesOf(blocks)
+    local tables = {}
+    for _, block in ipairs(blocks) do
+        local c, capId = block.cell, block.tableCaption
+        local id = c and c.table or capId
+        if id then
+            local t = tables[id] or { cells = {}, heads = {}, caption = nil }
+            tables[id] = t
+            local text = invisible.strip(block.text)
+            if c then
+                t.cells[c.row] = t.cells[c.row] or {}
+                local old = t.cells[c.row][c.col]
+                t.cells[c.row][c.col] = (old and old ~= "") and (old .. " " .. text) or text
+                if c.head then t.heads[c.row] = t.heads[c.row] ~= false else t.heads[c.row] = false end
+            elseif text ~= "" then
+                t.caption = t.caption and (t.caption .. " " .. text) or text
+            end
+        end
+    end
+    for _, t in pairs(tables) do
+        local maxRow, wide = 0, 0
+        for r in pairs(t.cells) do maxRow = math.max(maxRow, r) end
+        t.rows, t.head = {}, 0
+        local leading = true
+        for r = 1, maxRow do
+            local row = t.cells[r]
+            if row then
+                local maxCol = 0
+                for col in pairs(row) do maxCol = math.max(maxCol, col) end
+                local list = {}
+                for col = 1, maxCol do list[col] = row[col] or "" end
+                t.rows[#t.rows + 1] = list
+                if maxCol >= 2 then wide = wide + 1 end
+                if leading and t.heads[r] then t.head = t.head + 1 else leading = false end
+            end
+        end
+        t.data = #t.rows >= 2 and wide >= 2
+        t.cells, t.heads = nil, nil
+    end
+    return tables
+end
+
 local function chooseImages(book, archive, docs, stats, cover, scanned)
     local scanDocs = M.scanImageDocs(stats)
     local frontDocs = {} -- documentos do começo só com imagens (capa, folha de rosto ilustrada)
@@ -430,7 +514,10 @@ local function chooseImages(book, archive, docs, stats, cover, scanned)
             end
             keep = w ~= nil and h ~= nil and math.min(w, h) >= M.MIN_IMAGE_SIDE
         end
-        if keep then
+        if im.kind == "table" then
+            chosen[#chosen + 1] = { at = im.at, kind = "table", path = "", rows = im.rows, head = im.head,
+                caption = im.caption or "", credit = "" }
+        elseif keep then
             if caption == "" and usefulAlt(im.alt) then caption = im.alt end
             chosen[#chosen + 1] = { at = im.at, path = im.path, caption = caption, credit = credit }
         end
@@ -509,6 +596,7 @@ function M.parse(archive, name, onProgress)
     end
     if scannedCount / #spine < M.SCAN_TITLE_RATIO then scanNum, scannedCount = {}, 0 end
     local trailing = {} -- número impresso no fim de cada página escaneada: { index, delta }
+    local calls, ownKeys, anchors = {}, {}, {} -- chamadas de nota do livro, ids das chamadas, textos das âncoras
 
     local b = bookbuilder.new()
     for i, item in ipairs(spine) do
@@ -520,8 +608,24 @@ function M.parse(archive, name, onProgress)
             local listed = pageList[lower(item.path)]
             local blocks = xhtml.blocks(data, onProgress and function(f)
                 onProgress((i - 1 + 0.5 * f) / #spine)
-            end, { pageLabel = pageLabelFor(listed) })
+            end, { pageLabel = pageLabelFor(listed), callBase = #calls })
             local docDir = dirOf(item.path)
+            for _, call in ipairs(blocks.calls or {}) do
+                local target
+                if call.href and call.href ~= "" then
+                    local path, fragment = splitHref(call.href)
+                    local targetPath = path == "" and item.path or resolve(docDir, path)
+                    -- link para uma página (índice remissivo) não é nota
+                    if fragment and fragment ~= "" and not pageLabelFor(pageList[lower(targetPath)])(fragment) then
+                        target = lower(targetPath) .. "#" .. fragment
+                    end
+                end
+                calls[#calls + 1] = { target = target, label = call.label }
+                local own = call.id and call.id ~= "" and (lower(item.path) .. "#" .. call.id)
+                if own and not ownKeys[own] then ownKeys[own] = #calls end
+            end
+            anchorTexts(blocks, item.path, anchors)
+            local tables = tablesOf(blocks)
             local captionsUsed = attachCaptions(blocks)
             for k, block in ipairs(blocks) do
                 for _, m in ipairs(imageMarksOf(block)) do
@@ -571,8 +675,19 @@ function M.parse(archive, name, onProgress)
                 if onProgress and k % M.PROGRESS_BLOCKS == 0 then onProgress((i - 1 + 0.5 + 0.5 * k / #blocks) / #spine) end
                 if k == 1 and docTitle then b:chapter(docTitle) end
                 for _, t in ipairs(startsAt[k] or {}) do b:chapter(t) end
-                if #toc == 0 and block.heading and block.heading <= 2 then b:chapter(translatePage(block.text)) end
-                if not captionsUsed[k] then
+                if #toc == 0 and block.heading and block.heading <= 2 then
+                    b:chapter(translatePage(invisible.strip(block.text)))
+                end
+                local tid = block.cell and block.cell.table or block.tableCaption
+                local tab = tid and tables[tid]
+                if tab and tab.data then
+                    -- tabela de dados: sai do fluxo e vira uma parada, na posição do primeiro bloco dela
+                    if not tab.marked then
+                        tab.marked = true
+                        b:mark({ mark = "image", kind = "table", rows = tab.rows, head = tab.head,
+                            caption = tab.caption or "", path = "" })
+                    end
+                elseif not captionsUsed[k] then
                     if block.parts then b:paragraphParts(block.parts) else b:paragraph(block.text) end
                 end
             end
@@ -599,6 +714,17 @@ function M.parse(archive, name, onProgress)
     end
 
     local book = b:build({ title = title, author = author })
+    -- notas: chamada → texto do bloco com a âncora. Um link para outra chamada que veio antes dele é o link de
+    -- volta da nota (quando os dois apontam um para o outro, o primeiro na leitura é a chamada).
+    local notes = {}
+    for _, r in ipairs(book.noteRefs) do
+        local call = calls[r.id]
+        local back = call and call.target and ownKeys[call.target] and ownKeys[call.target] < r.id
+        local text = call and call.target and not back and anchors[call.target]
+        if text and text ~= "" then notes[#notes + 1] = { at = r.at, label = call.label or "", text = text } end
+    end
+    table.sort(notes, function(x, y) return x.at < y.at end)
+    book.notes, book.noteRefs = notes, nil
     book.pages = paging.choose(book.pages, #book.words)
     local scannedDocs = {}
     for i in pairs(scanNum) do scannedDocs[i] = true end

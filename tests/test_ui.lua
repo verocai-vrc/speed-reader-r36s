@@ -73,7 +73,7 @@ return {
         local r, _, saved = readerWithImageAt(3)
         r.session:play(0); r:update(200); r:update(400)
         r:cover()
-        T.eq(saved[#saved].index, 2); T.eq(saved[#saved].cacheVersion, 2)
+        T.eq(saved[#saved].index, 2); T.eq(saved[#saved].cacheVersion, store.CACHE_VERSION)
     end,
     ["leitura: aviso de página por 1,5 s"] = function()
         local Reader = require("reader_screen")

@@ -64,7 +64,68 @@ local function fakeEpub(docs)
     }
 end
 
+local function indexOf(book, word)
+    for i, w in ipairs(book.words) do if w == word then return i end end
+end
+
+local function hasWord(book, word) return indexOf(book, word) ~= nil end
+
 return {
+    ["notas: texto, palavra da chamada e links de volta"] = function()
+        local book = parse("tests/fixtures/notas.epub")
+        T.eq(#book.notes, 3)
+        local n1, n2, n3 = book.notes[1], book.notes[2], book.notes[3]
+        T.eq(book.words[n1.at], "humana”."); T.eq(n1.label, "1"); T.eq(n1.text, "Texto da nota um, com ênfase.")
+        T.eq(book.words[n2.at], "rodapé"); T.eq(n2.label, "2"); T.eq(n2.text, "Nota de rodapé com itálico.")
+        T.eq(book.words[n3.at], "Outra"); T.eq(n3.text, "9. Continuação da nota nove.")
+        for _, w in ipairs(book.words) do T.ok(not w:find("\238\128", 1, true), "marca vazou: " .. w) end
+        T.eq(book.noteRefs, nil)
+    end,
+    ["notas: chamada e volta que apontam uma para a outra (estilo da China)"] = function()
+        local book = assert(epub.parse(fakeEpub({
+            { title = "Um", body = [[<p>Texto<a id="e1-back" href="d2.xhtml#e1"><sup>1</sup></a> segue.</p>]] },
+            { title = "Notas", body = [[<p class="notes"><a id="e1" href="d1.xhtml#e1-back"><sup>1</sup></a> Nota mútua.</p>]] },
+        }), "m.epub"))
+        T.eq(#book.notes, 1)
+        T.eq(book.words[book.notes[1].at], "Texto"); T.eq(book.notes[1].text, "Nota mútua.")
+    end,
+    ["notas: número de página com link no índice remissivo não é nota"] = function()
+        local book = assert(epub.parse(fakeEpub({
+            { title = "Um", body = [[<p><a id="page_5"></a>Página cinco.</p>]] },
+            { title = "Índice", body = [[<p>termo <a href="d1.xhtml#page_5">5</a>, outro</p>]] },
+        }), "i.epub"))
+        T.eq(#book.notes, 0)
+    end,
+    ["itálico do EPUB nas palavras certas"] = function()
+        local book = parse("tests/fixtures/notas.epub")
+        T.ok(book:isItalic(indexOf(book, "Lusíadas"))); T.ok(book:isItalic(indexOf(book, "Os")))
+        T.ok(not book:isItalic(indexOf(book, "inteiro.")))
+        T.ok(not book:isItalic(indexOf(book, "Depois")))
+    end,
+    ["tabela de dados vira parada e sai do fluxo; tabela de layout fica"] = function()
+        local book = parse("tests/fixtures/notas.epub")
+        local tab
+        for _, im in ipairs(book.images) do if im.kind == "table" then tab = im end end
+        T.ok(tab, "tabela não virou parada")
+        T.eq(#tab.rows, 3); T.eq(table.concat(tab.rows[1], "|"), "Ano|Preço|Fonte")
+        T.eq(table.concat(tab.rows[3], "|"), "2000|25|Jornal"); T.eq(tab.head, 1)
+        T.eq(tab.caption, "Preços por ano")
+        T.ok(not hasWord(book, "1990")); T.ok(not hasWord(book, "Banco")); T.ok(not hasWord(book, "Preços"))
+        T.eq(book.words[tab.at], "Coluna")
+        T.ok(hasWord(book, "layout")); T.ok(hasWord(book, "lado."))
+    end,
+    ["título de capítulo pelo h1 sai sem marcas"] = function()
+        local book = assert(epub.parse(fakeEpub({ { title = "x", body = "<h1>Capítulo <em>dois</em></h1><p>texto aqui</p>" } }),
+            "t.epub"))
+        T.eq(book.chapters[1].title, "Capítulo dois")
+    end,
+    ["contagens de palavras das fixtures antigas não mudam"] = function()
+        T.eq(parse("tests/fixtures/mini.epub"):count(), 42)
+        T.eq(parse("tests/fixtures/epub2.epub"):count(), 11)
+        T.eq(parse("tests/fixtures/calibre.epub"):count(), 1220)
+        T.eq(parse("tests/fixtures/escaneado.epub"):count(), 76)
+        T.eq(parse("tests/fixtures/paginas3.epub"):count(), 15)
+    end,
     ["páginas: título só com número em capítulo longo não faz livro escaneado"] = function()
         local docs = {}
         for k = 1, 4 do docs[k] = { title = tostring(k), words = 3000, image = k <= 2 } end

@@ -98,6 +98,7 @@ end
 --   cell (blocos dentro de td/th): {table, row, col, head}; tableCaption: id da tabela da <caption>.
 -- O resultado tem também `calls`: chamadas de nota { href, id, label }, na ordem das marcas marks.note(k).
 -- opts.pageLabel(id) -> rótulo, origem: ids que são páginas (lista de páginas ou padrão de id).
+-- opts.callBase: as marcas de nota são numeradas a partir de callBase + 1 (numeração do livro inteiro).
 -- onProgress(fração do texto já lida) é chamado a cada PROGRESS_BLOCKS blocos (documentos enormes).
 function M.blocks(s, onProgress, opts)
     opts = opts or {}
@@ -138,7 +139,12 @@ function M.blocks(s, onProgress, opts)
 
     local function addCall(href, id, label)
         calls[#calls + 1] = { href = href, id = id, label = label }
-        marker(marks.note(#calls))
+        marker(marks.note((opts.callBase or 0) + #calls))
+        -- o id da chamada também é âncora: a nota pode apontar para o link de volta dela
+        if id and id ~= "" then
+            anchors = anchors or {}
+            anchors[#anchors + 1] = id
+        end
     end
 
     local function visible(t) return (marks.strip(t):match("^%s*(.-)%s*$")) end

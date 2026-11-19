@@ -7,7 +7,7 @@ local Store = {}
 Store.__index = Store
 
 -- Versão do conteúdo do cache: mude ao alterar tokenizador ou formatos, para reprocessar os livros.
-M.CACHE_VERSION = 2
+M.CACHE_VERSION = 3
 
 M.DEFAULT_CONFIG = {
     wpm = 300, longWordDelayMs = 200, complexWordDelayMs = 200, punctuationDelayMs = 200,
@@ -68,6 +68,30 @@ local function parse(data)
     return t
 end
 
+M.serialize, M.parse = serialize, parse
+
+-- Células de tabela no cache: linhas separadas por \30, células por \31 (o texto não tem caracteres de controle).
+local function encodeRows(rows)
+    local out = {}
+    for r, row in ipairs(rows or {}) do
+        local cells = {}
+        for c, cell in ipairs(row) do cells[c] = escape(cell) end
+        out[r] = table.concat(cells, "\31")
+    end
+    return table.concat(out, "\30")
+end
+
+local function decodeRows(s)
+    local rows = {}
+    if s == "" then return rows end
+    for line in (s .. "\30"):gmatch("([^\30]*)\30") do
+        local row = {}
+        for cell in (line .. "\31"):gmatch("([^\31]*)\31") do row[#row + 1] = unescape(cell) end
+        rows[#rows + 1] = row
+    end
+    return rows
+end
+
 function M.new(dataDir)
     local self = setmetatable({ dir = dataDir }, Store)
     fsutil.mkdirp(dataDir .. "/progresso")
@@ -117,8 +141,8 @@ end
 
 function Store:cachePath(key) return self.dir .. "/cache/" .. key .. ".lrsvp" end
 
--- Formato texto LRSVP1: cabeçalho, capítulos, páginas (v2), imagens (v2) e uma palavra por linha; termina com
--- "FIM". Páginas virtuais não são gravadas: o livro as recalcula ao abrir.
+-- Formato texto LRSVP1: cabeçalho, capítulos, páginas (v2), paradas (v2; tipo e tabela na v3), notas e itálico
+-- (v3) e uma palavra por linha; termina com "FIM". Páginas virtuais não são gravadas: o livro as recalcula ao abrir.
 function Store:saveBook(key, b)
     local out = {}
     out[1] = "LRSVP1 " .. M.CACHE_VERSION
@@ -136,8 +160,17 @@ function Store:saveBook(key, b)
     for _, l in ipairs(pages) do out[#out + 1] = l end
     out[#out + 1] = tostring(#(b.images or {}))
     for _, im in ipairs(b.images or {}) do
-        out[#out + 1] = im.at .. "\t" .. escape(im.path) .. "\t" .. escape(im.caption or "") .. "\t" .. escape(im.credit or "")
+        out[#out + 1] = im.at .. "\t" .. escape(im.path or "") .. "\t" .. escape(im.caption or "") .. "\t"
+            .. escape(im.credit or "") .. "\t" .. escape(im.kind or "imagem") .. "\t" .. (im.head or 0) .. "\t"
+            .. encodeRows(im.rows)
     end
+    out[#out + 1] = tostring(#(b.notes or {}))
+    for _, n in ipairs(b.notes or {}) do
+        out[#out + 1] = n.at .. "\t" .. escape(n.label or "") .. "\t" .. escape(n.text or "")
+    end
+    local italic = {}
+    for k, r in ipairs(b.italic or {}) do italic[k] = r.first .. "-" .. r.last end
+    out[#out + 1] = table.concat(italic, ",")
     out[#out + 1] = table.concat(b.words, "\n")
     out[#out + 1] = "FIM\n"
     return fsutil.writeAtomic(self:cachePath(key), table.concat(out, "\n"))
@@ -180,10 +213,37 @@ local function readCache(data, version)
         local nImages = tonumber(line())
         if not nImages then return nil end
         for i = 1, nImages do
-            local at, path, caption, credit = (line() or ""):match("^(%d+)\t([^\t]*)\t([^\t]*)\t(.*)$")
-            if not at then return nil end
-            images[i] = { at = tonumber(at), path = unescape(path), caption = unescape(caption), credit = unescape(credit) }
+            local l = line() or ""
+            if version >= 3 then
+                local at, path, caption, credit, kind, head, rows =
+                    l:match("^(%d+)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t(%d+)\t(.*)$")
+                if not at then return nil end
+                kind = unescape(kind)
+                images[i] = { at = tonumber(at), path = unescape(path), caption = unescape(caption),
+                    credit = unescape(credit) }
+                if kind == "table" then
+                    images[i].kind, images[i].head, images[i].rows = "table", tonumber(head), decodeRows(rows)
+                end
+            else
+                local at, path, caption, credit = l:match("^(%d+)\t([^\t]*)\t([^\t]*)\t(.*)$")
+                if not at then return nil end
+                images[i] = { at = tonumber(at), path = unescape(path), caption = unescape(caption),
+                    credit = unescape(credit) }
+            end
         end
+    end
+    local notes, italic = {}, {}
+    if version >= 3 then
+        local nNotes = tonumber(line())
+        if not nNotes then return nil end
+        for i = 1, nNotes do
+            local at, label, text = (line() or ""):match("^(%d+)\t([^\t]*)\t(.*)$")
+            if not at then return nil end
+            notes[i] = { at = tonumber(at), label = unescape(label), text = unescape(text) }
+        end
+        local italicLine = line()
+        if not italicLine then return nil end
+        for a, z in italicLine:gmatch("(%d+)%-(%d+)") do italic[#italic + 1] = { first = tonumber(a), last = tonumber(z) } end
     end
     local words, n = {}, 0
     local body = data:sub(pos, #data - 5)
@@ -195,7 +255,7 @@ local function readCache(data, version)
     end
     if n ~= count then return nil end
     return { title = title, author = author, words = words, paraStarts = paraStarts, chapters = chapters,
-        pages = pages, images = images }
+        pages = pages, images = images, notes = notes, italic = italic }
 end
 
 function Store:loadBook(key)
@@ -206,10 +266,14 @@ function Store:loadBook(key)
     return b
 end
 
--- Palavras de um cache do formato antigo (versão 1), para achar o ponto de leitura no livro reprocessado.
+-- Palavras de um cache de formato antigo, para achar o ponto de leitura no livro reprocessado.
 function Store:loadOldWords(key)
-    local t = readCache(fsutil.readAll(self:cachePath(key)), 1)
-    return t and t.words
+    local data = fsutil.readAll(self:cachePath(key))
+    for version = M.CACHE_VERSION - 1, 1, -1 do
+        local t = readCache(data, version)
+        if t then return t.words end
+    end
+    return nil
 end
 
 return M

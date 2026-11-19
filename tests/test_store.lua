@@ -25,6 +25,29 @@ return {
         T.eq(d.readingTimerMin, 0); T.eq(d.nightTheme, ""); T.eq(d.nightStart, 21); T.eq(d.nightEnd, 7)
         T.eq(d.esCovers, true)
     end,
+    ["cache v3: notas, itálico e tabela de ida e volta"] = function()
+        local s = store.new(tempDir())
+        local original = assert(require("loader").open("tests/fixtures/notas.epub"))
+        T.ok(s:saveBook("n", original))
+        local b = assert(s:loadBook("n"))
+        T.eq(table.concat(b.words, " "), table.concat(original.words, " "))
+        T.eq(#b.notes, #original.notes)
+        T.eq(b.notes[1].at, original.notes[1].at); T.eq(b.notes[1].label, "1")
+        T.eq(b.notes[3].text, original.notes[3].text)
+        T.eq(#b.italic, #original.italic)
+        T.eq(b.italic[1].first, original.italic[1].first); T.eq(b.italic[1].last, original.italic[1].last)
+        local tab
+        for _, im in ipairs(b.images) do if im.kind == "table" then tab = im end end
+        T.ok(tab)
+        T.eq(table.concat(tab.rows[2], "|"), "1990|10|Banco"); T.eq(tab.head, 1); T.eq(tab.caption, "Preços por ano")
+    end,
+    ["cache v2: loadOldWords devolve as palavras para corrigir o progresso"] = function()
+        local d = tempDir()
+        local s = store.new(d)
+        writeFile(d .. "/cache/v2.lrsvp", "LRSVP1 2\nT\nA\n2\n1\n0\n0\n0\num\ndois\nFIM\n")
+        T.eq(s:loadBook("v2"), nil)
+        T.eq(table.concat(s:loadOldWords("v2"), "|"), "um|dois")
+    end,
     ["cache v2: páginas e imagens de ida e volta; virtuais não são gravadas"] = function()
         local s = store.new(tempDir())
         local b = bookbuilder.new()
