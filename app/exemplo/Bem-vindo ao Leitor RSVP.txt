@@ -12,7 +12,7 @@ Se você nunca leu assim, comece devagar, com uns 250 ou 300 ppm, que quer dizer
 
 Capítulo 2: Os botões
 
-O botão A começa a leitura. Apertado durante a leitura, ele deixa você terminar a frase e só então pausa. Se quiser parar na hora, aperte A duas vezes. Pausado, você vê as palavras vizinhas bem clarinhas, para não perder o lugar.
+O botão A começa a leitura. Apertado durante a leitura, ele deixa você terminar a frase e só então pausa. Se quiser parar na hora, aperte A duas vezes. Pausado, você vê as palavras vizinhas bem clarinhas, para não perder o lugar. Se preferir, nos ajustes o A pode ler só enquanto você segura o botão.
 
 As setas para cima e para baixo mudam a velocidade. O número aparece no canto de baixo, junto com a barra de progresso e o tempo que falta para terminar o livro.
 
@@ -20,24 +20,40 @@ As setas para a esquerda e para a direita voltam ou avançam uma frase inteira. 
 
 Os botões L1 e R1 pulam um parágrafo. Os gatilhos L2 e R2 pulam um capítulo inteiro.
 
-O botão X mostra a página: o parágrafo atual por inteiro, com a palavra onde você está em destaque. Ali, as setas para os lados trocam de parágrafo, e o A volta a ler a partir do ponto marcado.
+O botão X mostra a página: o parágrafo atual por inteiro, com a palavra onde você está em destaque. Ali, as setas para os lados trocam de parágrafo, e o A volta a ler a partir do ponto marcado. Se você segurar o X, a página aparece só enquanto o botão está apertado. Soltou, a leitura continua.
 
-O botão Y abre a lista de capítulos. Escolha um e aperte A para ir até ele.
+O botão Y abre a tela Navegar. Ela tem quatro abas, e L1 e R1 trocam de aba. Em Capítulos, você vê quanto tempo cada um leva. Em Marcas, as frases que você marcou. Em Imagens, as figuras do livro. E em Ir para, você escolhe uma página do livro impresso ou uma porcentagem.
 
-O Start abre os ajustes. Você pode mudar o tamanho da letra, a fonte e o tema de cores, como o Grafite, o Sépia ou o Noite âmbar. Também dá para escolher o que aparece na tela durante a leitura, as pausas e a posição da letra de foco. Há ainda a fonte OpenDyslexic e o tema Dislexia, feitos para quem tem dislexia.
+O Select marca a frase onde você está, como um marcador de página. Apertou de novo, a marca sai. Suas marcas também ficam num arquivo de texto, na pasta dados, para você copiar no computador.
+
+Segure o Select e aparece um mapa com todos os botões. Soltou, o mapa some. Com o Select segurado, as setas para cima e para baixo mudam o brilho da tela.
+
+Os dois analógicos também são botões, é só apertar. O da direita abre as notas de rodapé: quando uma palavra tem nota, aparece um pontinho ao lado dela. O da esquerda repete a última frase bem devagar, para quando uma frase passou rápido demais.
+
+O Start abre os ajustes, divididos em quatro abas: Leitura, Ritmo, Tela e Sistema. Na aba Ritmo, uma prévia mostra na hora o efeito de cada pausa. Na aba Tela, você muda o tamanho da letra, a fonte e o tema de cores, e pode escolher um tema noturno, que entra sozinho à noite. Há ainda a fonte OpenDyslexic e o tema Dislexia, feitos para quem tem dislexia.
 
 O B volta para a lista de livros e guarda o ponto onde você parou. Se o console desligar de repente, o leitor também guarda sozinho a cada pausa, a cada capítulo e a cada dez segundos de leitura.
 
 Se algo travar, segure Select e aperte Start. O leitor fecha e você volta para o menu de jogos.
 
-Capítulo 3: Seus livros
+Capítulo 3: Ler todo dia
+
+Quando você volta a um livro, o leitor mostra o fim do trecho que você leu da última vez, para você lembrar onde estava. No começo de cada capítulo, um cartão mostra o número do capítulo e quanto tempo ele leva.
+
+Se quiser ler só um pouco, ligue o timer de leitura nos ajustes. Depois do tempo escolhido, o leitor pausa no fim do parágrafo, sem cortar a frase no meio.
+
+Ao voltar para a lista de livros, um resumo mostra quanto tempo você leu, quantas palavras e em que capítulos. Na lista, o botão Y abre as estatísticas: quanto você leu hoje e nesta semana, quantos dias seguidos você leu e os livros que já terminou.
+
+Capítulo 4: Seus livros
+
+A lista de livros separa o que você está lendo, os livros novos e os terminados. O primeiro da lista é sempre o último livro que você abriu. O botão X mostra os detalhes de um livro, como o número de palavras e de páginas, e deixa recomeçar do início ou marcar como lido.
 
 Para colocar livros no console, tire o cartão de memória e coloque no computador. Abra a partição chamada EASYROMS e procure a pasta books. Copie seus livros para dentro dela.
 
-O leitor abre arquivos EPUB, TXT e RSVP. Livros com proteção de cópia, o tal DRM, não podem ser abertos. Arquivos PDF também não.
+O leitor abre arquivos EPUB, TXT e RSVP. Livros com proteção de cópia, o tal DRM, não podem ser abertos. Arquivos PDF também não. Se você instalar os livros com o script do computador e tiver o Calibre, os formatos MOBI, AZW3, FB2 e DOCX viram EPUB sozinhos.
 
 Na primeira vez que você abre um livro grande, o leitor leva alguns segundos preparando o texto. Da segunda vez em diante, ele abre quase na hora.
 
-Você também pode achar seus livros no menu principal do console, no sistema Livros, ao lado dos jogos. Lá dá para marcar seus favoritos, do mesmo jeito que você faz com um jogo.
+Você também pode achar seus livros no menu principal do console, no sistema Livros, ao lado dos jogos. Lá dá para marcar seus favoritos, do mesmo jeito que você faz com um jogo. Ao sair do leitor, cada livro ganha a capa, o autor e quanto falta para terminar. As capas aparecem ali depois que o console reinicia.
 
 Pronto. Agora escolha um livro, aperte A e boa leitura!
