@@ -14,6 +14,8 @@ function M.wrap(t)
     t.chapters = t.chapters or {}
     t.pages = t.pages or {}
     t.images = t.images or {}
+    t.italic = t.italic or {}   -- faixas { first, last } de palavras em itálico
+    t.notes = t.notes or {}     -- { at, label, text }, ordenadas por at
     return setmetatable(t, Book)
 end
 
@@ -84,6 +86,22 @@ function Book:ensureVirtualPages()
         local paging = require("paging")
         self.pages = paging.virtual(self, paging.VIRTUAL_SIZE, paging.VIRTUAL_SLACK)
     end
+end
+
+function Book:isItalic(i)
+    local k = lastAtOrBefore(self.italic, i, "first")
+    return k > 0 and self.italic[k].last >= i
+end
+
+-- Notas com chamada entre as palavras first e last, na ordem do texto.
+function Book:notesIn(first, last)
+    local list = {}
+    local k = lastAtOrBefore(self.notes, last, "at")
+    while k > 0 and self.notes[k].at >= first do
+        table.insert(list, 1, self.notes[k])
+        k = k - 1
+    end
+    return list
 end
 
 function Book:endsSentence(i)
