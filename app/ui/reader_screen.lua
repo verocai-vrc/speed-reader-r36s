@@ -15,6 +15,9 @@ M.MAX_WORD_WIDTH = draw.W - 2 * draw.MARGIN -- 600 px
 M.MIN_FONT = 16
 M.WORD_CENTER_Y = 228
 M.BATTERY_FILE = "/sys/class/power_supply/battery/capacity"
+M.BATTERY_STATUS_FILE = "/sys/class/power_supply/battery/status"
+M.BATTERY_WARNING_MS = 4000
+M.LEVEL_MS = 1500
 M.BATTERY_EVERY_MS = 30000
 M.WPM_FEEDBACK_MS = 1500
 M.PAGE_NOTICE_MS = 1500
@@ -103,6 +106,7 @@ function M:update(now)
         self.peekView = view
     end
     s:update(now)
+    self:battery(now)
     local at = s:takeImageStop()
     if at then
         -- a leitura parou antes das imagens: grava a palavra anterior e mostra as imagens
@@ -214,6 +218,15 @@ function M:button(name, rep, now)
             self.app:push(require("note_screen").new(notes, #notes)) -- começa pela mais recente
         end
     elseif name == "l3" and not rep then s:replaySlow(now)
+    elseif name == "select+up" or name == "select+down" then
+        local b = self.ctx.brightness
+        local pct = b and b:step(name == "select+up" and 1 or -1)
+        if pct then
+            self.level = { text = "Brilho " .. pct .. "%", frac = pct / 100, untilT = now + M.LEVEL_MS }
+        else
+            self:showToast("Brilho não disponível aqui", now)
+        end
+    elseif name == "selecthold" then self.showControls = true
     elseif name == "start" then self.app:push(require("settings_screen").new())
     elseif name == "b" then self.app:pop()
     end
@@ -223,6 +236,7 @@ end
 -- "Segurar para ler", soltar A pausa na hora.
 function M:release(name, now)
     local s = self.session
+    if name == "select" then self.showControls = false end
     if name == "a" and self.ctx.cfg.aButton == "segurar" then
         if s:playing() then s:pause(now) end
     elseif name == "x" and self.xDownAt then
@@ -282,12 +296,41 @@ function M.layoutWord(font, word, anchorX)
     return pre, fch, post, math.floor(x + 0.5)
 end
 
+-- Aviso de bateria fraca a mostrar agora, ou nil: 10% e 5% uma vez cada enquanto descarrega (de novo depois de
+-- carregar). `state` guarda os avisos já dados.
+function M.batteryWarning(pct, status, state)
+    if status == "Charging" or status == "Full" then state.w10, state.w5 = false, false end
+    if not pct or status ~= "Discharging" then return nil end
+    if pct <= 5 and not state.w5 then
+        state.w5, state.w10 = true, true
+        return "Bateria em 5% — o progresso está salvo"
+    end
+    if pct <= 10 and not state.w10 then
+        state.w10 = true
+        return "Bateria em 10%"
+    end
+    return nil
+end
+
+local function readLine(path)
+    local f = io.open(path, "r")
+    if not f then return nil end
+    local line = f:read("*l")
+    f:close()
+    return line
+end
+
+-- Bateria lida a cada 30 s; com bateria fraca grava o progresso e avisa por 4 s.
 function M:battery(now)
     if now - self.batteryAt >= M.BATTERY_EVERY_MS then
         self.batteryAt = now
-        local f = io.open(M.BATTERY_FILE, "r")
-        self.batteryPct = f and tonumber(f:read("*l") or "") or nil
-        if f then f:close() end
+        self.batteryPct = tonumber(readLine(M.BATTERY_FILE) or "")
+        self.batteryState = self.batteryState or {}
+        local warning = M.batteryWarning(self.batteryPct, readLine(M.BATTERY_STATUS_FILE), self.batteryState)
+        if warning then
+            self:save(now)
+            self.toast = { text = warning, untilT = now + M.BATTERY_WARNING_MS }
+        end
     end
     return self.batteryPct
 end
@@ -507,7 +550,9 @@ function M:draw()
     self:drawBottom(t, playing, now)
     if self:marked() then self:drawRibbon(t) end
     if self.toast and now < self.toast.untilT then draw.toast(self.toast.text, t) end
+    if self.level and now < self.level.untilT then draw.level(self.level.text, self.level.frac, t) end
     if self.peeking and self.peekView then self.peekView:draw() end
+    if self.showControls then require("controls_screen").drawMap(t) end
 end
 
 return M

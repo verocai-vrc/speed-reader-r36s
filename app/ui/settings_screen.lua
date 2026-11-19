@@ -1,4 +1,5 @@
--- Ajustes: ↑/↓ escolhe, ←/→ muda (com prévia ao vivo). Grava ao sair com B.
+-- Ajustes em abas (Leitura · Ritmo · Tela · Sistema): L1/R1 trocam de aba, ↑/↓ escolhem, ←/→ mudam (com prévia
+-- ao vivo; na aba Ritmo a prévia lê uma frase de verdade). Grava ao sair com B.
 local draw = require("draw")
 local theme = require("theme")
 local pacing = require("pacing")
@@ -7,6 +8,8 @@ local registro = require("registro")
 local M = {}
 M.__index = M
 M.PREVIEW_WORD = "inexplicável"
+M.PREVIEW_SENTENCE = "Ele parou, olhou — e disse: inacreditável! Depois, com calma, seguiu em frente."
+M.PREVIEW_RESTART_MS = 600
 M.ROW_H, M.Y0 = 30, 160
 
 local function cycle(list, value, dir)
@@ -21,7 +24,7 @@ end
 
 local function delayRow(label, key)
     return {
-        label = label,
+        label = label, key = key,
         value = function(cfg) return cfg[key] .. " ms" end,
         change = function(cfg, dir) cfg[key] = pacing.clampDelay(step(cfg[key], dir, 50, 0, 600)) end,
     }
@@ -32,7 +35,7 @@ local function choiceRow(label, key, options)
     local values = {}
     for i, o in ipairs(options) do values[i] = o[1] end
     return {
-        label = label,
+        label = label, key = key,
         value = function(cfg)
             for _, o in ipairs(options) do if o[1] == cfg[key] then return o[2] end end
             return options[1][2]
@@ -41,46 +44,96 @@ local function choiceRow(label, key, options)
     }
 end
 
+local function yesNo(label, key)
+    return { label = label, key = key, value = function(cfg) return cfg[key] and "Sim" or "Não" end,
+        change = function(cfg) cfg[key] = not cfg[key] end }
+end
+
+local function hours(from, to)
+    local list = {}
+    for h = from, to do list[#list + 1] = { h, h .. "h" } end
+    return list
+end
+
 local VISIBILITY = { { "pausado", "Só pausado" }, { "sempre", "Sempre" }, { "nunca", "Nunca" } }
 
-M.ROWS = {
-    { label = "Tamanho da fonte", value = function(cfg) return tostring(cfg.fontSize) end,
-        change = function(cfg, dir) cfg.fontSize = step(cfg.fontSize, dir, 8, 40, 88) end },
-    { label = "Fonte", value = function(cfg) return (draw.FONTS[cfg.font] or draw.FONTS.literata).label end,
-        change = function(cfg, dir) cfg.font = cycle(draw.FONT_ORDER, cfg.font, dir) end },
-    { label = "Tema", value = function(cfg) return theme.labels[cfg.theme] or theme.labels.grafite end,
-        change = function(cfg, dir) cfg.theme = cycle(theme.order, cfg.theme, dir) end },
-    { label = "Destacar letra de foco", value = function(cfg) return cfg.focusHighlight and "Sim" or "Não" end,
-        change = function(cfg) cfg.focusHighlight = not cfg.focusHighlight end },
-    { label = "Posição da letra de foco", value = function(cfg) return cfg.anchor .. "%" end,
-        change = function(cfg, dir) cfg.anchor = step(cfg.anchor, dir, 1, 25, 50) end },
-    choiceRow("Guias", "guides", { { "discretas", "Discretas" }, { "linhas", "Linhas" }, { "nenhuma", "Nenhuma" } }),
-    { label = "Palavras vizinhas na pausa", value = function(cfg) return cfg.phantomWords and "Sim" or "Não" end,
-        change = function(cfg) cfg.phantomWords = not cfg.phantomWords end },
-    choiceRow("Botão A pausa", "pauseMode", { { "frase", "No fim da frase" }, { "imediata", "Na hora" } }),
-    choiceRow("Rodapé", "footer", { { "porcentagem", "Porcentagem" }, { "capitulo", "Tempo do capítulo" },
-        { "livro", "Tempo do livro" } }),
-    choiceRow("Mostrar capítulo", "showChapter", VISIBILITY),
-    choiceRow("Mostrar progresso", "showProgress", VISIBILITY),
-    choiceRow("Mostrar bateria e hora", "showStatus", VISIBILITY),
-    delayRow("Pausa na pontuação", "punctuationDelayMs"),
-    delayRow("Palavras longas", "longWordDelayMs"),
-    delayRow("Palavras complexas", "complexWordDelayMs"),
-    { label = "Parar em imagens e tabelas", value = function(cfg) return cfg.showImages and "Sim" or "Não" end,
-        change = function(cfg) cfg.showImages = not cfg.showImages end },
-    { label = "Pausa na virada de página",
-        value = function(cfg) return cfg.pageDelayMs == 0 and "Desligada" or (cfg.pageDelayMs .. " ms") end,
-        change = function(cfg, dir) cfg.pageDelayMs = step(cfg.pageDelayMs, dir, 50, 0, 1000) end },
-    { label = "Remover sistema Livros", action = "remover" },
+local NIGHT = { { "", "Desligado" } }
+for _, name in ipairs(theme.order) do NIGHT[#NIGHT + 1] = { name, theme.labels[name] } end
+
+local TIMER = { { 0, "Desligado" } }
+for _, m in ipairs({ 5, 10, 15, 20, 30, 45, 60 }) do TIMER[#TIMER + 1] = { m, m .. " min" } end
+
+M.TABS = {
+    { name = "Leitura", rows = {
+        choiceRow("Botão A pausa", "pauseMode", { { "frase", "No fim da frase" }, { "imediata", "Na hora" } }),
+        choiceRow("Botão A", "aButton", { { "alterna", "Ler e pausar" }, { "segurar", "Segurar para ler" } }),
+        yesNo("Contexto ao retomar", "resumeContext"),
+        yesNo("Início suave", "softStart"),
+        yesNo("Cartão de capítulo", "chapterCard"),
+        yesNo("Pausar no fim do capítulo", "chapterPause"),
+        yesNo("Parar em imagens e tabelas", "showImages"),
+        choiceRow("Timer de leitura", "readingTimerMin", TIMER),
+    } },
+    { name = "Ritmo", rows = {
+        delayRow("Pausa na pontuação", "punctuationDelayMs"),
+        delayRow("Palavras longas", "longWordDelayMs"),
+        delayRow("Palavras complexas", "complexWordDelayMs"),
+        { label = "Pausa na virada de página", key = "pageDelayMs",
+            value = function(cfg) return cfg.pageDelayMs == 0 and "Desligada" or (cfg.pageDelayMs .. " ms") end,
+            change = function(cfg, dir) cfg.pageDelayMs = step(cfg.pageDelayMs, dir, 50, 0, 1000) end },
+    } },
+    { name = "Tela", rows = {
+        { label = "Tamanho da fonte", key = "fontSize", value = function(cfg) return tostring(cfg.fontSize) end,
+            change = function(cfg, dir) cfg.fontSize = step(cfg.fontSize, dir, 8, 40, 88) end },
+        { label = "Fonte", key = "font", value = function(cfg) return (draw.FONTS[cfg.font] or draw.FONTS.literata).label end,
+            change = function(cfg, dir) cfg.font = cycle(draw.FONT_ORDER, cfg.font, dir) end },
+        { label = "Tema", key = "theme", value = function(cfg) return theme.labels[cfg.theme] or theme.labels.grafite end,
+            change = function(cfg, dir) cfg.theme = cycle(theme.order, cfg.theme, dir) end },
+        choiceRow("Tema noturno", "nightTheme", NIGHT),
+        choiceRow("Noite começa", "nightStart", hours(18, 23)),
+        choiceRow("Noite termina", "nightEnd", hours(5, 9)),
+        yesNo("Destacar letra de foco", "focusHighlight"),
+        { label = "Posição da letra de foco", key = "anchor", value = function(cfg) return cfg.anchor .. "%" end,
+            change = function(cfg, dir) cfg.anchor = step(cfg.anchor, dir, 1, 25, 50) end },
+        choiceRow("Guias", "guides", { { "discretas", "Discretas" }, { "linhas", "Linhas" }, { "nenhuma", "Nenhuma" } }),
+        yesNo("Palavras vizinhas na pausa", "phantomWords"),
+        choiceRow("Palavras longas demais", "longWords", { { "dividir", "Dividir" }, { "diminuir", "Diminuir" } }),
+        choiceRow("Rodapé", "footer", { { "porcentagem", "Porcentagem" }, { "capitulo", "Tempo do capítulo" },
+            { "livro", "Tempo do livro" } }),
+        choiceRow("Mostrar capítulo", "showChapter", VISIBILITY),
+        choiceRow("Mostrar progresso", "showProgress", VISIBILITY),
+        choiceRow("Mostrar bateria e hora", "showStatus", VISIBILITY),
+    } },
+    { name = "Sistema", rows = {
+        { label = "Botões", action = "botoes" },
+        yesNo("Capas no EmulationStation", "esCovers"),
+        { label = "Remover sistema Livros", action = "remover" },
+    } },
 }
 
+-- Todas as linhas, em ordem (para procurar por rótulo).
+M.ROWS = {}
+for _, tab in ipairs(M.TABS) do
+    for _, r in ipairs(tab.rows) do M.ROWS[#M.ROWS + 1] = r end
+end
+
 function M.new()
-    return setmetatable({ selected = 1, top = 1 }, M)
+    return setmetatable({ tab = 1, selected = 1, top = 1 }, M)
+end
+
+function M:enter() self:openTab(self.tab) end
+
+function M:rows() return M.TABS[self.tab].rows end
+
+function M:openTab(k)
+    self.tab, self.selected, self.top = k, 1, 1
+    self.preview = nil
 end
 
 function M:move(delta)
-    self.selected = math.max(1, math.min(#M.ROWS, self.selected + delta))
-    self.top = draw.scrollTop(self.selected, self.top, self:visibleRows(), #M.ROWS)
+    local n = #self:rows()
+    self.selected = math.max(1, math.min(n, self.selected + delta))
+    self.top = draw.scrollTop(self.selected, self.top, self:visibleRows(), n)
 end
 
 function M:visibleRows() return math.floor((draw.H - 44 - M.Y0) / M.ROW_H) end
@@ -90,18 +143,41 @@ function M:leave()
 end
 
 function M:button(name)
-    local row = M.ROWS[self.selected]
-    if name == "up" then self:move(-1)
+    local row = self:rows()[self.selected]
+    if name == "l1" or name == "r1" then
+        self:openTab((self.tab - 1 + (name == "r1" and 1 or -1)) % #M.TABS + 1)
+    elseif name == "up" then self:move(-1)
     elseif name == "down" then self:move(1)
-    elseif name == "l1" then self:move(-self:visibleRows())
-    elseif name == "r1" then self:move(self:visibleRows())
     elseif (name == "left" or name == "right") and row.change then
         row.change(self.ctx.cfg, name == "left" and -1 or 1)
     elseif name == "a" and row.change and not row.action then
         row.change(self.ctx.cfg, 1)
     elseif name == "a" and row.action == "remover" then
         self:confirmRemove()
+    elseif name == "a" and row.action == "botoes" then
+        self.app:push(require("controls_screen").new())
     elseif name == "b" then self.app:pop()
+    end
+end
+
+-- Na aba Ritmo, a prévia lê a frase de exemplo com o ritmo de verdade e recomeça 600 ms depois do fim.
+function M:update(now)
+    if M.TABS[self.tab].name ~= "Ritmo" then return end
+    local s = self.preview
+    if not s then
+        local b = require("bookbuilder").new()
+        b:paragraph(M.PREVIEW_SENTENCE)
+        s = require("session").new(b:build({ title = "" }), self.ctx.cfg, 1)
+        self.preview, self.restartAt = s, nil
+        s:play(now)
+    end
+    s:update(now)
+    if s:atEnd() then
+        self.restartAt = self.restartAt or (now + M.PREVIEW_RESTART_MS)
+        if now >= self.restartAt then
+            self.restartAt = nil
+            s:play(now)
+        end
     end
 end
 
@@ -132,8 +208,9 @@ function M:drawPreview(t)
     love.graphics.setLineWidth(2)
     love.graphics.line(anchorX, top, anchorX, top + 10)
     love.graphics.line(anchorX, bottom - 10, anchorX, bottom)
-    local font = Reader.wordFont(cfg, M.PREVIEW_WORD)
-    local pre, fch, post, x = Reader.layoutWord(font, M.PREVIEW_WORD, anchorX)
+    local word = self.preview and self.preview:word() or M.PREVIEW_WORD
+    local font = Reader.wordFont(cfg, word)
+    local pre, fch, post, x = Reader.layoutWord(font, word, anchorX)
     local fg = t.foreground
     love.graphics.setColor(1, 1, 1, 1)
     love.graphics.setFont(font)
@@ -144,10 +221,13 @@ end
 function M:draw()
     local t = self.ctx.theme()
     love.graphics.clear(t.background)
-    draw.header("Ajustes", t, self.selected .. "/" .. #M.ROWS)
+    local labels = {}
+    for k, tab in ipairs(M.TABS) do labels[k] = tab.name end
+    local rows = self:rows()
+    draw.tabs(labels, self.tab, t, self.selected .. "/" .. #rows)
     self:drawPreview(t)
     local f = draw.ui(18)
-    draw.list(M.ROWS, self.selected, self.top, M.Y0, M.ROW_H, self:visibleRows(), t, function(row, x, y, w, h, selected)
+    draw.list(rows, self.selected, self.top, M.Y0, M.ROW_H, self:visibleRows(), t, function(row, x, y, w, h, selected)
         local ty = y + (h - f:getHeight()) / 2
         if row.action then
             draw.text(f, row.label, x, ty, w, "left", selected and t.accent or t.subtle)
@@ -163,11 +243,12 @@ function M:draw()
             draw.triangle(x + w - 6, y + h / 2, 10, "right", t.accent)
         end
     end)
-    local row = M.ROWS[self.selected]
+    local row = rows[self.selected]
     if row.action then
-        draw.hints({ { "A", "remover…" }, { "ud", "escolher" }, { "B", "voltar" } }, t)
+        draw.hints({ { "A", row.action == "remover" and "remover…" or "abrir" }, { "ud", "escolher" },
+            { "L1/R1", "aba" }, { "B", "voltar" } }, t)
     else
-        draw.hints({ { "lr", "mudar" }, { "ud", "escolher" }, { "B", "voltar e gravar" } }, t)
+        draw.hints({ { "lr", "mudar" }, { "ud", "escolher" }, { "L1/R1", "aba" }, { "B", "voltar e gravar" } }, t)
     end
 end
 

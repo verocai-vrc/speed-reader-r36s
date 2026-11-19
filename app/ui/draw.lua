@@ -252,6 +252,17 @@ function M.toast(text, theme)
     M.print(f, text, x + 18, y + 7, theme.foreground)
 end
 
+-- Nível (brilho) numa pílula no alto: o texto e uma barra com `frac` preenchido.
+function M.level(text, frac, theme)
+    local f = M.ui(18)
+    local w, h = 220, f:getHeight() + 30
+    local x, y = math.floor((M.W - w) / 2), 44
+    M.color(theme.surfaceActive)
+    love.graphics.rectangle("fill", x, y, w, h, 12, 12)
+    M.text(f, text, x, y + 7, w, "center", theme.foreground)
+    M.progressBar(x + 20, y + h - 12, w - 40, 4, frac, theme)
+end
+
 -- Ponto de nota no alto, à direita de uma palavra de altura h que termina em x; ocupa noteDotW(h) px.
 local function dotR(h) return math.max(3, h * 0.07) end
 function M.noteDotW(h) return 2 * dotR(h) + 4 end

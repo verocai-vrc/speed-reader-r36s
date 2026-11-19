@@ -45,4 +45,14 @@ M.order = { "grafite", "sepia", "escuro", "claro", "catppuccin-mocha", "catppucc
 
 function M.get(name) return M.palettes[name] or M.palettes.grafite end
 
+-- Nome do tema em uso à hora `hour`: o noturno entre nightStart e nightEnd (a noite atravessa a meia-noite).
+function M.active(cfg, hour)
+    local night = cfg.nightTheme
+    if not night or night == "" or not M.palettes[night] then return cfg.theme end
+    local a, b = cfg.nightStart or 21, cfg.nightEnd or 7
+    local inside
+    if a > b then inside = hour >= a or hour < b else inside = hour >= a and hour < b end
+    return inside and night or cfg.theme
+end
+
 return M

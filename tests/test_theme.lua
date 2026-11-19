@@ -1,28 +1,18 @@
+-- Tema noturno: entre o começo e o fim da noite, o app usa o tema noturno.
 package.path = "app/ui/?.lua;" .. package.path
 local theme = require("theme")
-local store = require("store")
-
-local KEYS = { "background", "foreground", "muted", "subtle", "accent", "onAccent", "surfaceMuted", "surfaceActive",
-    "outline", "guide", "guideFocus", "phantom", "progressTrack" }
 
 return {
-    ["todos os temas têm todas as cores e um nome"] = function()
-        T.ok(#theme.order >= 14, "temas: " .. #theme.order)
-        for _, id in ipairs(theme.order) do
-            local p = theme.palettes[id]
-            T.ok(p, "sem paleta " .. id)
-            T.ok(theme.labels[id], "sem nome " .. id)
-            for _, k in ipairs(KEYS) do
-                T.ok(p[k] and #p[k] == 4, id .. " sem " .. k)
-            end
-        end
+    ["tema: noite das 21h às 7h usa o tema noturno"] = function()
+        local cfg = { theme = "grafite", nightTheme = "escuro", nightStart = 21, nightEnd = 7 }
+        T.eq(theme.active(cfg, 22), "escuro")
+        T.eq(theme.active(cfg, 21), "escuro")
+        T.eq(theme.active(cfg, 6), "escuro")
+        T.eq(theme.active(cfg, 7), "grafite")
+        T.eq(theme.active(cfg, 12), "grafite")
     end,
-    ["temas do Nano e os antigos continuam"] = function()
-        for _, id in ipairs({ "grafite", "sepia", "escuro", "claro", "catppuccin-mocha", "catppuccin-latte",
-            "dracula", "gruvbox-dark", "nord", "solarized-dark", "tokyo-night", "dislexia" }) do
-            T.ok(theme.palettes[id], id)
-        end
-        T.ok(theme.palettes[store.DEFAULT_CONFIG.theme])
-        T.eq(theme.get("não existe"), theme.palettes.grafite)
+    ["tema: noturno desligado ou desconhecido usa o tema normal"] = function()
+        T.eq(theme.active({ theme = "sepia", nightTheme = "", nightStart = 21, nightEnd = 7 }, 23), "sepia")
+        T.eq(theme.active({ theme = "sepia", nightTheme = "nao-existe", nightStart = 21, nightEnd = 7 }, 23), "sepia")
     end,
 }

@@ -64,6 +64,88 @@ local function row(label)
 end
 
 return {
+    ["ajustes: toda chave da configuração está em alguma aba"] = function()
+        local Settings = require("settings_screen")
+        local used = {}
+        for _, tab in ipairs(Settings.TABS) do
+            for _, r in ipairs(tab.rows) do if r.key then used[r.key] = true end end
+        end
+        for k in pairs(store.DEFAULT_CONFIG) do
+            if k ~= "wpm" and k ~= "lastBook" then T.ok(used[k], "sem linha: " .. k) end
+        end
+        T.eq(Settings.TABS[1].name, "Leitura"); T.eq(Settings.TABS[4].name, "Sistema")
+    end,
+    ["ajustes: L1/R1 trocam de aba e Botões abre o mapa"] = function()
+        local Settings = require("settings_screen")
+        local s = Settings.new()
+        local pushed = {}
+        local cfg = {}
+        for k, v in pairs(store.DEFAULT_CONFIG) do cfg[k] = v end
+        s.ctx = { cfg = cfg, now = function() return 0 end, store = { saveConfig = function() end } }
+        s.app = { push = function(_, scr) pushed[#pushed + 1] = scr end, pop = function() end }
+        s:enter()
+        T.eq(s.tab, 1)
+        s:button("r1"); T.eq(s.tab, 2); s:button("l1"); s:button("l1"); T.eq(s.tab, 4)
+        T.eq(s:rows()[s.selected].label, "Botões")
+        s:button("a"); T.ok(pushed[1] and pushed[1].isControls)
+    end,
+    ["ajustes: prévia do Ritmo lê a frase e recomeça"] = function()
+        local Settings = require("settings_screen")
+        local s = Settings.new()
+        local cfg = {}
+        for k, v in pairs(store.DEFAULT_CONFIG) do cfg[k] = v end
+        s.ctx = { cfg = cfg, now = function() return 0 end, store = { saveConfig = function() end } }
+        s.app = {}
+        s:enter(); s:button("r1")
+        s:update(0)
+        T.eq(s.preview:word(), "Ele")
+        local t = 0
+        local seen = {}
+        while t < 20000 do t = t + 50; s:update(t); seen[s.preview:word()] = true end
+        T.ok(seen["inacreditável!"]); T.ok(seen["frente."])
+        T.ok(s.preview:playing() or s.preview:atEnd())
+    end,
+    ["mapa dos botões: desenha por cima da leitura e como tela"] = function()
+        local g = love.graphics
+        local mt = getmetatable(g)
+        setmetatable(g, { __index = function() return function() end end }) -- desenho sem tela
+        local Controls = require("controls_screen")
+        local t = require("theme").get("grafite")
+        local ok, err = pcall(function() Controls.drawMap(t) end)
+        local s = Controls.new()
+        s.ctx = { theme = function() return t end }
+        local ok2, err2 = pcall(function() s:draw() end)
+        setmetatable(g, mt)
+        T.ok(ok, err); T.ok(ok2, err2)
+    end,
+    ["leitura: Select+↑ muda o brilho; sem backlight, aviso"] = function()
+        local r = readerFor(sentences())
+        r:button("select+up", false, 10)
+        T.eq(r.toast.text, "Brilho não disponível aqui")
+        local steps = {}
+        r.ctx.brightness = { step = function(_, d) steps[#steps + 1] = d return 60 end }
+        r:button("select+down", false, 20)
+        T.eq(steps[1], -1); T.eq(r.level.text, "Brilho 60%")
+    end,
+    ["leitura: segurar Select mostra o mapa até soltar"] = function()
+        local r = readerFor(sentences())
+        r:button("selecthold", false, 700)
+        T.ok(r.showControls)
+        r:release("select", 900)
+        T.ok(not r.showControls)
+    end,
+    ["leitura: avisos de bateria fraca uma vez cada"] = function()
+        local Reader = require("reader_screen")
+        local st = {}
+        T.eq(Reader.batteryWarning(50, "Discharging", st), nil)
+        T.eq(Reader.batteryWarning(10, "Discharging", st), "Bateria em 10%")
+        T.eq(Reader.batteryWarning(9, "Discharging", st), nil)
+        T.eq(Reader.batteryWarning(5, "Discharging", st), "Bateria em 5% — o progresso está salvo")
+        T.eq(Reader.batteryWarning(4, "Discharging", st), nil)
+        T.eq(Reader.batteryWarning(4, "Charging", st), nil)
+        T.eq(Reader.batteryWarning(9, "Discharging", st), "Bateria em 10%")
+        T.eq(Reader.batteryWarning(9, nil, {}), nil)
+    end,
     ["leitura: progresso grava autor, tempo restante, fim e números do livro"] = function()
         local r, _, saved = readerFor(sentences())
         local p = saved[#saved]

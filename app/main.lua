@@ -47,9 +47,16 @@ function love.load(arg)
     p.data = os.getenv("LEITOR_DADOS") or p.data
     local st = store.new(p.data)
     local cfg = st:loadConfig()
+    -- tema noturno: a hora é lida no máximo uma vez por minuto
+    local hourAt, hour = -math.huge, 12
     ctx = {
         paths = p, store = st, cfg = cfg, now = now, log = log, run = run,
-        theme = function() return theme.get(cfg.theme) end,
+        theme = function()
+            local t = now()
+            if t - hourAt >= 60000 then hourAt, hour = t, tonumber(os.date("%H")) or 12 end
+            return theme.get(theme.active(cfg, hour))
+        end,
+        brightness = require("brightness").new({ run = run }),
     }
     app = App.new(ctx)
     ctx.app = app
