@@ -19,7 +19,9 @@ M.ERROR = "Não consigo mostrar esta imagem"
 M.TABLE_SIZES = { 14, 18, 22 } -- tamanhos da letra da tabela (L1/R1)
 M.TABLE_COL_MAX = 280
 
-local DIRS = { left = { -1, 0 }, right = { 1, 0 }, up = { 0, -1 }, down = { 0, 1 } }
+-- O direcional (e o analógico esquerdo, que chega como ele) e o analógico direito.
+local DIRS = { left = { -1, 0 }, right = { 1, 0 }, up = { 0, -1 }, down = { 0, 1 },
+    rleft = { -1, 0 }, rright = { 1, 0 }, rup = { 0, -1 }, rdown = { 0, 1 } }
 
 function M.fitScale(iw, ih, aw, ah)
     return math.min(aw / iw, ah / ih, M.MAX_FIT)

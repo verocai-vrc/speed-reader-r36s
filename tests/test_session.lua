@@ -295,6 +295,17 @@ return {
         T.eq(s:progress(), 1)
         T.eq(s:remainingMs(), 0)
     end,
+    ["seekExact: a palavra escolhida não volta ao começo da frase ao ler"] = function()
+        local book = make({ "Uma frase longa aqui. Outra frase bem longa aqui." })
+        local s = session.new(book, cfg(300, { resumeContext = true }), 1)
+        s:seekExact(7)
+        s:play(500000)
+        T.eq(s:index(), 7)
+        s:pause(500100)
+        s:seek(7) -- posição comum: a retomada volta ao começo da frase
+        s:play(900000)
+        T.eq(s:index(), 5)
+    end,
     ["sessão: progresso dentro do capítulo"] = function()
         local book = make({ "a b c d e f g h i j", "k l m n o p q r s t" }, { "A", "B" })
         local s = session.new(book, cfg(), 1)

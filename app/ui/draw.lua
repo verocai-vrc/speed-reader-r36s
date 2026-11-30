@@ -135,6 +135,17 @@ function M.badge(label, x, y, theme)
         end
         return 30
     end
+    if label == "rs" then
+        -- analógico direito: o círculo do analógico com um R dentro
+        local small = M.ui(11)
+        M.color(theme.surfaceActive)
+        love.graphics.rectangle("fill", x, y, 30, 22, 6, 6)
+        M.color(theme.muted)
+        love.graphics.setLineWidth(1.5)
+        love.graphics.circle("line", x + 15, y + 11, 8)
+        M.print(small, "R", x + 15 - small:getWidth("R") / 2, y + 11 - small:getHeight() / 2, theme.muted)
+        return 30
+    end
     local w = math.max(22, f:getWidth(label) + 12)
     M.color(theme.surfaceActive)
     love.graphics.rectangle("fill", x, y, w, 22, 6, 6)

@@ -263,6 +263,8 @@ function M:button(name, rep, now)
     elseif name == "up" or name == "down" then
         s:adjustWpm(name == "up" and 1 or -1)
         self.wpmUntil = now + M.WPM_FEEDBACK_MS
+    elseif (name == "rleft" or name == "rright") and not s:playing() then
+        s:seekExact(s:index() + (name == "rright" and 1 or -1)) -- pausado: uma palavra
     elseif name == "left" then s:sentence(-1)
     elseif name == "right" then s:sentence(1)
     elseif name == "l1" then s:paragraph(-1)

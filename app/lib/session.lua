@@ -164,9 +164,10 @@ function S:play(now)
         self.isPlaying = false
         return
     end
-    if self.cfg.resumeContext and self:pausedFor(now) >= M.RESUME_CONTEXT_MS then
+    if self.cfg.resumeContext and not self.exactStart and self:pausedFor(now) >= M.RESUME_CONTEXT_MS then
         self:seek(self.book:sentenceStart(self.i))
     end
+    self.exactStart = false
     if self.cardPaused then self.cardFor, self.cardPaused = nil, false end -- o cartão já ficou na tela
     self.isPlaying = true
     self.pendingPause = false
@@ -268,6 +269,7 @@ end
 
 function S:seek(i)
     if self.n == 0 then return false end
+    self.exactStart = false
     i = math.max(1, math.min(i, self.n))
     local moved = i ~= self.i
     self.i = i
@@ -275,6 +277,14 @@ function S:seek(i)
     self.clockReset = true
     self.cardFor, self.cardPaused, self.slowUntil = nil, false, nil
     if moved then self.isDirty = true end
+    return moved
+end
+
+-- Vai à palavra que o leitor escolheu (cursor da página, palavra a palavra na pausa): a próxima leitura começa
+-- exatamente nela, sem voltar ao começo da frase.
+function S:seekExact(i)
+    local moved = self:seek(i)
+    self.exactStart = true
     return moved
 end
 

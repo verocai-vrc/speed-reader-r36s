@@ -1,5 +1,6 @@
--- Visão de página: o parágrafo com a palavra atual em destaque. ←/→ troca de parágrafo, A lê dali, Y mostra as
--- imagens do parágrafo (marcadas com um ícone no lugar delas).
+-- Visão de página: o parágrafo com a palavra atual em destaque. O analógico direito move um cursor palavra a palavra
+-- (e de linha em linha), ←/→ troca de parágrafo, A lê a partir do cursor, Y mostra as imagens do parágrafo (marcadas
+-- com um ícone no lugar delas).
 local draw = require("draw")
 
 local M = {}
@@ -16,18 +17,24 @@ end
 
 function M:enter()
     local i = self.reader.session:index()
-    self.highlight = i
+    self.reading, self.cursor = i, i
     self:show(self.book:paragraphOf(i))
+end
+
+-- Palavra sob o cursor.
+function M:cursorWord()
+    return self.book.words[self.cursor] or ""
 end
 
 -- Monta as linhas do parágrafo p com a posição de cada palavra.
 function M:show(p)
     self.p = p
     local first, last = self.book:paragraphRange(p)
-    local hl = self.highlight
-    local inside = hl and hl >= first and hl <= last
+    local cur = self.cursor
+    local inside = cur and cur >= first and cur <= last
     if last - first + 1 > M.WINDOW then
-        local from = inside and math.max(first, hl - 300) or first
+        -- parágrafo enorme: só uma janela de WINDOW palavras, com o cursor perto do começo dela
+        local from = inside and math.max(first, math.min(cur - math.floor(M.WINDOW / 5), last - M.WINDOW + 1)) or first
         first, last = from, math.min(last, from + M.WINDOW - 1)
     end
     self.first, self.last = first, last
@@ -47,7 +54,7 @@ function M:show(p)
     local space = font:getWidth(" ")
     local maxW = draw.W - 2 * draw.MARGIN
     local lines, line, x = {}, {}, 0
-    local hlLine
+    local lineOf, itemOf = {}, {}
     local function place(item, ww)
         if x > 0 and x + ww > maxW then
             lines[#lines + 1] = line
@@ -60,16 +67,18 @@ function M:show(p)
     for i = first, last do
         if iconAt[i] then place({ icon = true }, M.ICON_W) end
         local w = self.book.words[i]
-        place({ i = i, text = w }, font:getWidth(w) + (self.noteAt[i] and draw.noteDotW(font:getHeight()) or 0))
-        if i == hl then hlLine = #lines + 1 end
+        local item = { i = i, text = w, w = font:getWidth(w) }
+        place(item, item.w + (self.noteAt[i] and draw.noteDotW(font:getHeight()) or 0))
+        lineOf[i], itemOf[i] = #lines + 1, item
     end
     if iconAt[last + 1] then place({ icon = true }, M.ICON_W) end
     if #line > 0 then lines[#lines + 1] = line end
-    self.lines, self.font = lines, font
+    self.lines, self.font, self.lineOf, self.itemOf = lines, font, lineOf, itemOf
     self.lineH = math.floor(font:getHeight() * 1.5)
     self.visible = math.floor((M.BOTTOM - M.TOP) / self.lineH)
     self.top = 1
-    if hlLine then self.top = math.max(1, hlLine - math.floor(self.visible / 3)) end
+    local cl = lineOf[cur]
+    if cl then self.top = math.max(1, cl - math.floor(self.visible / 3)) end
     self:clampTop()
 end
 
@@ -77,19 +86,100 @@ function M:clampTop()
     self.top = math.max(1, math.min(self.top, math.max(1, #self.lines - self.visible + 1)))
 end
 
+-- Primeira linha com palavras a partir de `k`, andando `dir`, sem sair de [lo, hi].
+local function lineWithWords(lines, k, dir, lo, hi)
+    while k >= lo and k <= hi do
+        for _, w in ipairs(lines[k]) do if w.i then return k end end
+        k = k + dir
+    end
+    return nil
+end
+
+-- Palavra da linha k com o centro mais perto de `cx`.
+function M:closestIn(k, cx)
+    local best, bestD
+    for _, w in ipairs(self.lines[k]) do
+        if w.i then
+            local d = math.abs(w.x + w.w / 2 - cx)
+            if not bestD or d < bestD then best, bestD = w.i, d end
+        end
+    end
+    return best
+end
+
+function M:cursorCenter()
+    local item = self.itemOf[self.cursor]
+    return item and (item.x + item.w / 2) or 0
+end
+
+-- Rolagem acompanha o cursor: a linha dele fica visível.
+function M:followCursor()
+    local l = self.lineOf[self.cursor]
+    if not l then return end
+    if l < self.top then self.top = l
+    elseif l > self.top + self.visible - 1 then self.top = l - self.visible + 1 end
+    self:clampTop()
+end
+
+-- Põe o cursor na palavra i; fora do trecho desenhado, monta o parágrafo (ou a janela) dela.
+function M:moveTo(i)
+    if i < 1 or i > self.book:count() then return end
+    self.cursor = i
+    if i < self.first or i > self.last then self:show(self.book:paragraphOf(i)) end
+    self:followCursor()
+end
+
+function M:moveWord(dir)
+    self:moveTo(self.cursor + dir)
+end
+
+-- Linha de cima ou de baixo, na palavra mais perto na horizontal; da primeira ou última linha, o parágrafo vizinho.
+function M:moveLine(dir)
+    local l = self.lineOf[self.cursor]
+    local k = l and lineWithWords(self.lines, l + dir, dir, 1, #self.lines)
+    if k then
+        self:moveTo(self:closestIn(k, self:cursorCenter()))
+    else
+        self:moveTo(dir > 0 and self.last + 1 or self.first - 1)
+    end
+end
+
+-- Rola `delta` linhas; se o cursor saiu da tela, vai para a primeira ou a última linha visível.
+function M:scroll(delta)
+    self.top = self.top + delta
+    self:clampTop()
+    local l = self.lineOf[self.cursor]
+    if not l then return end
+    local lastVisible = math.min(#self.lines, self.top + self.visible - 1)
+    local k
+    if l < self.top then k = lineWithWords(self.lines, self.top, 1, self.top, lastVisible)
+    elseif l > lastVisible then k = lineWithWords(self.lines, lastVisible, -1, self.top, lastVisible) end
+    if k then self.cursor = self:closestIn(k, self:cursorCenter()) end
+end
+
+-- ←/→ do direcional: parágrafo vizinho, cursor na primeira palavra dele.
+function M:paragraphStep(dir)
+    local p = self.p + dir
+    if p < 1 or p > #self.book.paraStarts then return end
+    self.cursor = self.book.paraStarts[p]
+    self:show(p)
+end
+
 function M:button(name)
-    local n = #self.book.paraStarts
-    if name == "left" and self.p > 1 then self:show(self.p - 1)
-    elseif name == "right" and self.p < n then self:show(self.p + 1)
-    elseif name == "up" then self.top = self.top - 1; self:clampTop()
-    elseif name == "down" then self.top = self.top + 1; self:clampTop()
-    elseif name == "l1" then self.top = self.top - self.visible; self:clampTop()
-    elseif name == "r1" then self.top = self.top + self.visible; self:clampTop()
+    if name == "left" then self:paragraphStep(-1)
+    elseif name == "right" then self:paragraphStep(1)
+    elseif name == "rleft" or name == "rright" then self:moveWord(name == "rright" and 1 or -1)
+    elseif name == "rup" or name == "rdown" then self:moveLine(name == "rdown" and 1 or -1)
+    elseif name == "up" then self:scroll(-1)
+    elseif name == "down" then self:scroll(1)
+    elseif name == "l1" then self:scroll(-self.visible)
+    elseif name == "r1" then self:scroll(self.visible)
     elseif name == "a" then
         local target = self.first
-        if self.highlight and self.highlight >= self.first and self.highlight <= self.last then target = self.highlight end
+        if self.cursor and self.cursor >= self.first and self.cursor <= self.last then target = self.cursor end
         local s = self.reader.session
-        s:seek(target)
+        -- cursor movido: lê exatamente da palavra escolhida; sem mexer, a retomada volta ao começo da frase como antes
+        if target == self.cursor and self.cursor ~= self.reading then s:seekExact(target) else s:seek(target) end
         self.app:pop()
         s:play(self.ctx.now())
     elseif name == "y" and #self.images > 0 then
@@ -132,10 +222,15 @@ function M:draw()
             local x = draw.MARGIN + w.x
             if w.icon then
                 imageIcon(x, y + (self.font:getHeight() - M.ICON_H) / 2, M.ICON_W, M.ICON_H, t.accent)
-            elseif w.i == self.highlight then
+            elseif w.i == self.cursor then
                 draw.color(t.surfaceActive)
-                love.graphics.rectangle("fill", x - 4, y - 2, self.font:getWidth(w.text) + 8, self.font:getHeight() + 4, 4, 4)
+                love.graphics.rectangle("fill", x - 4, y - 2, w.w + 8, self.font:getHeight() + 4, 4, 4)
                 draw.color(t.accent)
+            elseif w.i == self.reading then
+                -- a palavra atual da leitura, quando o cursor saiu dela: sublinhado discreto
+                draw.color(t.accent)
+                love.graphics.rectangle("fill", x, y + self.font:getHeight() + 1, w.w, 2)
+                draw.color(t.foreground)
             else
                 draw.color(t.foreground)
             end
@@ -162,7 +257,7 @@ function M:draw()
         draw.hints({ { "X", "solte para voltar" } }, t)
         return
     end
-    local hints = { { "A", "ler daqui" }, { "lr", "parágrafo" }, { "ud", "rolar" } }
+    local hints = { { "A", "ler daqui" }, { "rs", "palavra" }, { "lr", "parágrafo" }, { "ud", "rolar" } }
     if #self.images > 0 then hints[#hints + 1] = { "Y", "imagem" } end
     if next(self.noteAt) then hints[#hints + 1] = { "R3", "nota" } end
     hints[#hints + 1] = { "B", "voltar" }

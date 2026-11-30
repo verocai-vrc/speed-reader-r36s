@@ -12,10 +12,15 @@ local bookbuilder = require("bookbuilder")
 local session = require("session")
 local store = require("store")
 
-local function reader()
+-- Livro de `paragraph` (por omissão, dois parágrafos de 6 e 4 palavras) com a leitura na palavra 4.
+local function reader(paragraph)
     local b = bookbuilder.new()
-    b:paragraph("Primeira frase aqui. Segunda frase também.")
-    b:paragraph("Outro parágrafo com palavras.")
+    if paragraph then
+        b:paragraph(paragraph)
+    else
+        b:paragraph("Primeira frase aqui. Segunda frase também.")
+        b:paragraph("Outro parágrafo com palavras.")
+    end
     local book = b:build({ title = "T" })
     local cfg = {}
     for k, v in pairs(store.DEFAULT_CONFIG) do cfg[k] = v end
@@ -47,6 +52,22 @@ local function readerWithImageAt(at)
     book.images = { { at = at, path = "OEBPS/f.png", caption = "", credit = "" } }
     book:numberImages()
     return readerFor(book)
+end
+
+-- Um parágrafo de `n` palavras de 4 letras ("w001 w002 ...").
+local function fourLetterWords(n)
+    local w = {}
+    for k = 1, n do w[k] = string.format("w%03d", k % 1000) end
+    return table.concat(w, " ")
+end
+
+-- Visão de página aberta sobre o leitor `r`.
+local function pageFor(r, cfg)
+    local s = require("page_screen").new(r)
+    s.app = { pop = function() end, push = function() end }
+    s.ctx = { cfg = cfg, now = function() return 5000 end }
+    s:enter()
+    return s
 end
 
 local function sentences()
@@ -519,6 +540,92 @@ return {
         s.app = { pop = function() end }; s.ctx = { cfg = {}, held = function() return false end }
         s:enter(); T.eq(s.err, "Não consigo mostrar esta imagem")
         s:button("b"); T.eq(done, "pular")
+    end,
+    ["página: analógico direito anda palavra a palavra e passa de parágrafo"] = function()
+        local r, cfg = reader() -- parágrafos 1..6 e 7..10, leitura na palavra 4
+        local s = pageFor(r, cfg)
+        T.eq(s.cursor, 4); T.eq(s.reading, 4)
+        s:button("rright"); T.eq(s.cursor, 5)
+        s:button("rright"); T.eq(s.cursor, 6); T.eq(s.p, 1)
+        s:button("rright"); T.eq(s.p, 2); T.eq(s.cursor, r.book.paraStarts[2])
+        s:button("rleft"); T.eq(s.p, 1); T.eq(s.cursor, 6)
+        T.eq(s:cursorWord(), r.book.words[6])
+        s:button("right"); T.eq(s.p, 2); T.eq(s.cursor, 7) -- direcional: primeira palavra do parágrafo
+        s:button("left"); T.eq(s.p, 1); T.eq(s.cursor, 1)
+    end,
+    ["página: ↑/↓ do analógico vão para a palavra mais perto na linha vizinha"] = function()
+        -- 40 palavras de 4 letras: 12 por linha (fonte falsa de 10 px por byte, espaço de 10)
+        local r, cfg = reader(fourLetterWords(40))
+        r.session:seek(3) -- linha 1, terceira palavra (x = 100)
+        local s = pageFor(r, cfg)
+        s:button("rdown"); T.eq(s.cursor, 15)
+        s:button("rdown"); s:button("rdown"); T.eq(s.cursor, 39)
+        s:button("rup"); T.eq(s.cursor, 27)
+        s:button("rdown"); s:button("rdown"); T.eq(s.cursor, 39) -- última linha do último parágrafo: fica
+        r.session:seek(12) -- fim da linha 1 (x = 550)
+        local e = pageFor(r, cfg)
+        for _ = 1, 3 do e:button("rdown") end
+        T.eq(e.cursor, 40) -- a última linha só tem 4 palavras: a mais perto é a última
+    end,
+    ["página: A lê a partir do cursor"] = function()
+        local r, cfg = reader()
+        local s = pageFor(r, cfg)
+        s:button("rright"); s:button("rright"); s:button("a")
+        T.eq(r.session:index(), 6); T.ok(r.session:playing())
+    end,
+    ["página: rolar puxa o cursor para a tela"] = function()
+        local r, cfg = reader(fourLetterWords(720)) -- 60 linhas
+        r.session:seek(1)
+        local s = pageFor(r, cfg)
+        T.eq(s.top, 1)
+        s:button("r1")
+        T.eq(s.top, 1 + s.visible); T.eq(s.cursor, s.visible * 12 + 1) -- primeira palavra da primeira linha visível
+        s:button("l1"); s:button("l1")
+        T.eq(s.top, 1); T.eq(s.cursor, (s.visible - 1) * 12 + 1) -- última linha visível
+        s:button("rdown"); s:button("rdown")
+        T.ok(s.top > 1, "a rolagem devia acompanhar o cursor")
+    end,
+    ["página: parágrafo maior que WINDOW move a janela com o cursor"] = function()
+        local Page = require("page_screen")
+        local saved = Page.WINDOW
+        Page.WINDOW = 50
+        local ok, err = pcall(function()
+            local r, cfg = reader(fourLetterWords(120))
+            r.session:seek(4)
+            local s = pageFor(r, cfg)
+            for _ = 1, 60 do s:button("rright") end
+            T.eq(s.cursor, 64); T.ok(s.first <= 64 and 64 <= s.last, s.first .. ".." .. s.last)
+            for _ = 1, 62 do s:button("rleft") end
+            T.eq(s.cursor, 2); T.ok(s.first <= 2, tostring(s.first))
+        end)
+        Page.WINDOW = saved
+        T.ok(ok, err)
+    end,
+    ["leitura: analógico direito anda uma palavra só pausado"] = function()
+        local r = readerFor(sentences())
+        r.session:seek(4)
+        r:button("rright", false, 10); T.eq(r.session:index(), 5)
+        r:button("rleft", false, 20); T.eq(r.session:index(), 4)
+        r:button("rup", false, 30); T.eq(r.session:index(), 4)
+        r.session:play(200000) -- pausado há muito: a palavra escolhida vale, sem voltar ao começo da frase
+        T.eq(r.session:index(), 4)
+        r:button("rright", false, 200050); T.eq(r.session:index(), 4)
+    end,
+    ["imagem: analógico direito move a imagem com zoom"] = function()
+        local fake = function() return { getWidth = function() return 2000 end, getHeight = function() return 1000 end } end
+        local held = "rright"
+        local s = require("image_screen").new({ images = { { n = 1 } }, total = 1, bookPath = "x", load = fake,
+            onDone = function() end })
+        s.app = { pop = function() end }
+        s.ctx = { cfg = {}, held = function(n) return n == held end, theme = function() return {} end }
+        s:enter(); s:button("r1"); s:button("r1")
+        local cx = s.cx
+        s:update(0); s:update(100)
+        T.ok(s.cx > cx, "rright devia mover para a direita")
+        held = "rdown"
+        local cy = s.cy
+        s:update(200)
+        T.ok(s.cy > cy, "rdown devia mover para baixo")
     end,
     ["página: A volta a ler a partir da palavra marcada"] = function()
         local r, cfg = reader()
