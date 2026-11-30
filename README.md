@@ -23,8 +23,20 @@ Ionuț Decebal. As regras de ritmo são as mesmas do Nano, e um teste confere is
 |---|---|
 | ![Ajustes](docs/img/ajustes.png) | ![Mapa dos botões](docs/img/botoes.png) |
 
-As capturas usam livros de demonstração: os títulos são de clássicos em domínio público, mas o texto e as
-capas foram gerados só para as imagens.
+| Consulta (Português) | Consulta (English) |
+|---|---|
+| ![Consulta em português](docs/img/consulta.png) | ![Consulta em inglês](docs/img/consulta-en.png) |
+
+| Pausada, carregando | Cursor na visão de página |
+|---|---|
+| ![Leitura pausada com a bateria carregando](docs/img/bateria.png) | ![Cursor](docs/img/cursor.png) |
+
+| Data e hora | Diagnóstico |
+|---|---|
+| ![Data e hora](docs/img/relogio.png) | ![Diagnóstico](docs/img/diagnostico.png) |
+
+As capturas usam livros de demonstração: os títulos são de clássicos em domínio público ou inventados, mas o
+texto e as capas foram gerados só para as imagens.
 
 ## O que ele faz
 
@@ -32,11 +44,13 @@ capas foram gerados só para as imagens.
   converte **MOBI, AZW3, AZW, FB2, DOCX e ODT** para EPUB, se o Calibre estiver no PC.
 - Usa o mesmo ritmo do Nano: pausas na pontuação, palavras longas e complexas ficam mais tempo na tela,
   e o passo de velocidade (ppm) é o mesmo. A prévia nos ajustes mostra o efeito de cada pausa na hora.
-- **Biblioteca** com as seções Lendo, Novos e Terminados, a capa de cada EPUB, o autor e o tempo que falta.
-  X mostra os detalhes do livro (palavras, capítulos, páginas) e deixa recomeçar ou marcar como lido.
+- **Biblioteca** com as seções Lendo, Novos e Terminados, a capa de cada EPUB, o autor, o tempo que falta e a
+  página em que você está ("42% · p. 89/624"). X mostra os detalhes do livro (palavras, capítulos, páginas) e
+  deixa recomeçar ou marcar como lido.
 - **Dicionário** (R3, como no Kindle): com a leitura pausada, R3 mostra a palavra num dicionário de português e
   num de inglês, com a pronúncia e as acepções; a lista das palavras consultadas fica na aba Palavras do
-  Navegar e num arquivo de texto. Na visão de página, o analógico direito escolhe a palavra.
+  Navegar e num arquivo de texto. Na visão de página, o analógico direito move um cursor para escolher a
+  palavra, e A recomeça a leitura dali.
 - **Notas de rodapé:** um ponto ao lado da palavra avisa que ela tem nota; R3 mostra a nota (na aba Nota do
   painel Consultar) sem perder o lugar.
 - **Itálico** do livro aparece na palavra, e palavras longas demais para a tela são divididas ou diminuídas.
@@ -51,8 +65,14 @@ capas foram gerados só para as imagens.
   tempo ele leva. L3 repete a última frase devagar.
 - **Hábito de leitura:** estatísticas do dia, da semana e da sequência de dias; resumo de cada sessão ao
   voltar à biblioteca; timer que pausa no fim do parágrafo depois de 5 a 60 minutos.
-- **Tela:** 14 temas, tema noturno automático por horário, brilho com Select + cima ou baixo, aviso de
-  bateria fraca e várias fontes legíveis, incluindo Atkinson Hyperlegible e OpenDyslexic.
+- **Tela:** 14 temas, tema noturno automático por horário, brilho com Select + cima ou baixo e várias fontes
+  legíveis, incluindo Atkinson Hyperlegible e OpenDyslexic. A barra de progresso mostra o livro inteiro ou o
+  capítulo atual.
+- **Bateria:** com a leitura pausada, a porcentagem ao lado do ícone e, depois de medir o consumo, quanto tempo
+  de leitura ela ainda dá ("62% · ~5 h"); um raio no ícone quando está carregando; avisos em 10% e 5%.
+- **Energia:** largado (sem botão e sem leitura rolando), o leitor escurece a tela e põe o console para dormir;
+  ao acordar, a leitura está pausada e mostra o trecho anterior. Veja [Energia e sistema](#energia-e-sistema).
+- **Ligar direto no leitor**, **data, hora e fuso** e uma tela de **diagnóstico**, em Ajustes → Sistema.
 - Grava o progresso de cada livro, inclusive se o console for desligado no botão.
 
 ## Instalação
@@ -96,6 +116,30 @@ Na consulta, L1/R1 trocam entre Português, English e Nota; ←/→ passam pelos
 ("foi" → ser e ir); ↑/↓ rolam. O idioma escolhido fica gravado para o livro (o primeiro vem do texto). As
 palavras consultadas ficam na aba **Palavras** do Navegar (A consulta de novo, X apaga) e em
 `ports/leitor-rsvp/dados/palavras/<título>.txt`, uma por linha com a primeira acepção e a página.
+
+## Energia e sistema
+
+Tudo em **Ajustes → Sistema**:
+
+- **Dormir quando largado:** igual ao sistema (o tempo do ArkOS, 5 min no cartão de fábrica), 5, 10, 15 ou 30 min,
+  ou nunca. Enquanto o leitor está aberto, a suspensão automática do ArkOS fica parada (ela dormiria o console no
+  meio de um livro, porque a leitura não usa botões) e volta quando o leitor fecha. O leitor conta o tempo só
+  com a leitura parada; 30 s antes, escurece a tela, e qualquer botão acende de novo. Carregando, só escurece.
+- **Desligar se dormir mais de** 6, 12 ou 24 h (só aparece se o console tem relógio com despertador, o RTC):
+  com o leitor aberto, o despertador fica programado; se o console dormir esse tempo todo, ele acorda, grava e
+  desliga, para não gastar a bateria até o fim. O Diagnóstico tem um teste do despertador.
+- **Ao ligar o console:** EmulationStation, o último livro ou a biblioteca. As opções do leitor põem um gancho
+  marcado (`# leitor-rsvp: início` … `fim`) em `/usr/bin/emulationstation/emulationstation.sh`, no ramo normal do
+  boot; a primeira versão do arquivo fica em `emulationstation.sh.antes-leitor-rsvp`. Sair do leitor (B na
+  biblioteca ou Select + Start) abre o EmulationStation como sempre, e segurar A no boot continua abrindo o menu
+  de recuperação. Voltar para "EmulationStation" tira o gancho. Se uma atualização do ArkOS apagar o gancho, o
+  leitor o põe de novo ao abrir e avisa.
+- **Data e hora:** dia, mês, ano, hora, minuto e fuso (Brasília, Noronha, Manaus, Rio Branco, Lisboa, Nova
+  York, Londres ou UTC). Sem internet o console nunca acerta o relógio, e o cartão de fábrica vem em UTC (3 h à
+  frente de Brasília); se o ano parecer errado, o leitor avisa ao abrir. O EmulationStation passa a usar um fuso
+  novo depois de reiniciar.
+- **Diagnóstico:** bateria, hora local e UTC, fuso, RTC, suspensão, gancho do boot e dicionários. O mesmo texto
+  vai para `ports/leitor-rsvp/dados/log.txt` cada vez que o leitor abre.
 
 ## Botões
 
@@ -157,6 +201,8 @@ luajit tests/run.lua
 - `bash tests/test_launch.sh`, `bash tests/test_instalar.sh` e `bash tests/test_dicionario.sh` testam o
   lançador, o instalador e a conversão dos dicionários.
 - `tools/screenshot.sh <nome> "<ações>" [livro]` abre o app num X virtual e grava uma captura em `shots/`.
+  `LEITOR_BATERIA`, `LEITOR_RTC`, `LEITOR_LOCALTIME` e `LEITOR_DICIONARIOS` trocam a bateria, o RTC, o fuso e os
+  dicionários por pastas falsas. Fora do console, o leitor não suspende, não mexe no RTC nem na hora.
 - `parity/` gera o gabarito de ritmo a partir do código C++ do Nano.
 - Os documentos de design e os planos ficam em `docs/`.
 
