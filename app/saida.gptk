@@ -18,3 +18,13 @@ left = left
 right = right
 l3 = v
 r3 = n
+# Analógicos: sem estas linhas o gptokeyb usa teclas próprias (o direito na horizontal mudava a página). O esquerdo
+# é o direcional; o direito anda com o cursor da página (o app lê i/k/j/l como o analógico direito).
+left_analog_up = up
+left_analog_down = down
+left_analog_left = left
+left_analog_right = right
+right_analog_up = i
+right_analog_down = k
+right_analog_left = j
+right_analog_right = l

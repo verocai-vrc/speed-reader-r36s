@@ -210,5 +210,26 @@ return {
             i:keyPressed(map[trig], 1005)
             T.eq(#i:poll(1010), 1, trig .. " -> " .. map[trig])
         end
+        -- Os analógicos: sem linha no arquivo o gptokeyb usa teclas próprias, e o analógico direito na horizontal
+        -- virava outro botão (mudava a página em vez de andar com o cursor). Cada direção vai para a tecla da
+        -- mesma direção lógica: um movimento vale um evento.
+        local sticks = {
+            { "left_analog_up", "lefty", -1, "up" }, { "left_analog_down", "lefty", 1, "down" },
+            { "left_analog_left", "leftx", -1, "left" }, { "left_analog_right", "leftx", 1, "right" },
+            { "right_analog_up", "righty", -1, "rup" }, { "right_analog_down", "righty", 1, "rdown" },
+            { "right_analog_left", "rightx", -1, "rleft" }, { "right_analog_right", "rightx", 1, "rright" },
+        }
+        for _, s in ipairs(sticks) do
+            local line, axis, value, logical = s[1], s[2], s[3], s[4]
+            local key = map[line]
+            T.ok(key, "saida.gptk sem " .. line)
+            local i = input.new()
+            i:gamepadAxis(axis, value, 1000)
+            i:keyPressed(gptkNames[key] or key, 1005)
+            i:gamepadAxis(axis, 0, 1020)
+            i:keyReleased(gptkNames[key] or key, 1025)
+            local events = i:poll(1030)
+            T.eq(names(events, true), logical .. "," .. logical .. "^", line .. " -> " .. key .. " (um evento e o soltar)")
+        end
     end,
 }

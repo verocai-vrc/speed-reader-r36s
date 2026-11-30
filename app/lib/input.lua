@@ -15,6 +15,8 @@ local KEYS = {
     up = "up", down = "down", left = "left", right = "right", space = "a", escape = "b", backspace = "b",
     tab = "x", c = "y", ["return"] = "start", kpenter = "start", pageup = "l1", pagedown = "r1",
     home = "l2", ["end"] = "r2", f1 = "select", v = "l3", n = "r3",
+    -- o analógico direito pelo gptokeyb (saida.gptk)
+    i = "rup", k = "rdown", j = "rleft", l = "rright",
 }
 local REPEATS = { up = true, down = true, left = true, right = true, l1 = true, r1 = true,
     rleft = true, rright = true, rup = true, rdown = true }
