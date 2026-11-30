@@ -193,7 +193,10 @@ return {
             boothook = { apply = function(m) calls[#calls + 1] = m; return answer[1], answer[2] end } }
         s.app = {}
         s:enter(); s:button("l1")
-        while s:rows()[s.selected].label ~= "Ao ligar o console" do s:button("down") end
+        for _ = 1, 20 do
+            if s:rows()[s.selected].label == "Ao ligar o console" then break end
+            s:button("down")
+        end
         local r = s:rows()[s.selected]
         T.eq(r.value(cfg, s.ctx), "EmulationStation")
         s:button("right")
@@ -203,6 +206,74 @@ return {
         answer = { false, "Nada foi alterado." }
         s:button("right")
         T.eq(calls[2], "biblioteca"); T.eq(cfg.bootMode, "livro"); T.eq(s.toast.text, "Nada foi alterado.")
+    end,
+    ["ajustes: Data e hora abre a tela"] = function()
+        local Settings = require("settings_screen")
+        local cfg = {}
+        for k, v in pairs(store.DEFAULT_CONFIG) do cfg[k] = v end
+        local pushed = {}
+        local s = Settings.new()
+        s.ctx = { cfg = cfg, now = function() return 0 end, store = { saveConfig = function() end } }
+        s.app = { push = function(_, scr) pushed[#pushed + 1] = scr end }
+        s:enter(); s:button("l1")
+        for _ = 1, 20 do
+            if s:rows()[s.selected].label == "Data e hora" then break end
+            s:button("down")
+        end
+        T.eq(s:rows()[s.selected].label, "Data e hora")
+        s:button("a")
+        T.ok(pushed[1] and getmetatable(pushed[1]) == require("clock_screen"))
+    end,
+    ["data e hora: ←/→ mudam e o dia respeita o mês"] = function()
+        local Clock = require("clock_screen")
+        local function screen(year)
+            local c = Clock.new({ time = os.time({ year = year, month = 1, day = 31, hour = 10, min = 0 }),
+                zones = { { "Etc/UTC", "UTC" }, { "America/Sao_Paulo", "Brasília" } }, zone = "Etc/UTC" })
+            c.ctx = { cfg = {}, now = function() return 0 end, theme = function() return {} end }
+            c.app = { pop = function() end }
+            c:enter()
+            return c
+        end
+        local c = screen(2027)
+        T.eq(c.values.dia, 31); T.eq(c.values.mes, 1); T.eq(c.values.ano, 2027)
+        T.eq(c:utcText(), "Em UTC: 31/01/2027 10:00")
+        c:button("down"); c:button("right")
+        T.eq(c.values.mes, 2); T.eq(c.values.dia, 28)
+        c = screen(2028)
+        c:button("down"); c:button("right"); T.eq(c.values.dia, 29)
+        -- o dia dá a volta dentro do mês
+        c:button("up"); c:button("right"); T.eq(c.values.dia, 1); c:button("left"); T.eq(c.values.dia, 29)
+        -- minuto dá a volta, e a repetição (botão segurado) também muda
+        for _ = 1, 4 do c:button("down") end
+        c:button("left"); T.eq(c.values.minuto, 59)
+        c:button("right", true); T.eq(c.values.minuto, 0)
+        -- fuso: Brasília (3 h atrás de UTC)
+        c:button("down"); c:button("right")
+        T.eq(c:zone(), "America/Sao_Paulo"); T.eq(c:utcText(), "Em UTC: 29/02/2028 13:00")
+    end,
+    ["data e hora: A aplica com o fuso escolhido e avisa"] = function()
+        local Clock = require("clock_screen")
+        local clock = require("clock")
+        local got, resynced
+        local c = Clock.new({ time = os.time({ year = 2026, month = 11, day = 29, hour = 21, min = 0 }),
+            zones = { { "America/Sao_Paulo", "Brasília" }, { "Etc/UTC", "UTC" } }, zone = "Etc/UTC" })
+        c.ctx = { cfg = {}, now = function() return 0 end, theme = function() return {} end,
+            power = { resync = function() resynced = true end },
+            clock = { apply = function(req) got = req; return true, "Hora ajustada" end } }
+        c.app = { pop = function() end }
+        c:enter()
+        for _ = 1, 5 do c:button("down") end
+        c:button("left")
+        T.eq(c:zone(), "America/Sao_Paulo")
+        c:button("a")
+        T.eq(got.zone, "America/Sao_Paulo"); T.eq(got.oldZone, "Etc/UTC")
+        T.eq(got.epoch, clock.epochFor({ 2026, 11, 29, 21, 0 }, "America/Sao_Paulo"))
+        T.eq(c.toast.text, "Hora ajustada"); T.ok(resynced)
+        -- falhou: avisa e não mexe no relógio do descanso
+        resynced = nil
+        c.ctx.clock.apply = function() return false, "Não foi possível ajustar a hora (sem permissão)." end
+        c:button("a")
+        T.eq(c.toast.text, "Não foi possível ajustar a hora (sem permissão)."); T.eq(resynced, nil)
     end,
     ["app: acordar e gravar tudo chegam a todas as telas"] = function()
         local App = require("app")

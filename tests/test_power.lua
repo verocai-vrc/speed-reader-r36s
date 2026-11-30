@@ -178,6 +178,13 @@ return {
         p:clearAlarm()
         T.eq(#log, 0)
     end,
+    ["acertar o relógio não conta como sono"] = function()
+        local p = new({ sleepAfter = "nunca", poweroffAfterH = 0 })
+        p:frame(1000, 100)
+        p:resync()
+        T.eq(p:frame(1016, 100 + 12 * 3600), nil)
+        T.ok(p:frame(1032, 100 + 24 * 3600))
+    end,
     ["desligado fora do console: nada roda"] = function()
         local run, log = fakeRun()
         local p = power.new({ run = run, cfg = { sleepAfter = "5", poweroffAfterH = 12 }, timeoutFile = NO_FILE,

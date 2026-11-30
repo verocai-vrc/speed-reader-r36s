@@ -144,6 +144,7 @@ M.TABS = {
             r.shown = hasRtc
             return r
         end)(),
+        { label = "Data e hora", action = "relogio" },
         yesNo("Capas no EmulationStation", "esCovers"),
         { label = "Remover sistema Livros", action = "remover" },
     } },
@@ -201,6 +202,8 @@ function M:button(name)
         self:confirmRemove()
     elseif name == "a" and row.action == "botoes" then
         self.app:push(require("controls_screen").new())
+    elseif name == "a" and row.action == "relogio" then
+        self.app:push(require("clock_screen").new())
     elseif name == "b" then self.app:pop()
     end
 end

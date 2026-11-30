@@ -13,6 +13,7 @@ local App = require("app")
 local fsutil = require("fsutil")
 local power = require("power")
 local boothook = require("boothook")
+local clock = require("clock")
 
 local ctx, app, inp
 local actions, nextActionAt, framesAfterActions
@@ -73,6 +74,12 @@ function love.load(arg)
     local onDevice = fsutil.exists("/home/ark/.config") and os.getenv("LEITOR_SEM_ENERGIA") ~= "1"
     ctx.power = power.new({ run = run, cfg = cfg, enabled = onDevice,
         rtc = os.getenv("LEITOR_RTC") or (onDevice and power.RTC) or false })
+    -- data, hora e fuso do sistema (fora do console os comandos não rodam)
+    local sysRun = onDevice and run or function() return false end
+    ctx.clock = { zoneinfo = clock.ZONEINFO, localtime = clock.LOCALTIME,
+        apply = function(req) return clock.apply(req, sysRun) end }
+    log(string.format("hora: local %s, UTC %s, fuso %s", os.date("%d/%m/%Y %H:%M"), os.date("!%d/%m/%Y %H:%M"),
+        tostring(clock.currentZone())))
     -- ligar o console direto no leitor (gancho no script do EmulationStation)
     local hookOpts = { abrir = p.app .. "/abrir.sh", run = run, tmp = p.tmp }
     ctx.boothook = {
@@ -119,6 +126,13 @@ function love.load(arg)
     if cfg.bootMode ~= "es" and ctx.boothook.status() == "desligado" then
         local ok = ctx.boothook.apply(cfg.bootMode)
         if ok then app:push(require("message_screen").new("O leitor voltou a abrir ao ligar.")) end
+    end
+
+    -- sem internet o console nunca acerta a hora: relógio claramente errado avisa uma vez
+    if clock.looksWrong(tonumber(os.date("%Y")) or 0) then
+        app:push(require("message_screen").new("O relógio do console parece errado (" .. os.date("%d/%m/%Y %H:%M") .. ").",
+            { confirm = "ajustar", cancel = "ignorar",
+                onOk = function() app:push(require("clock_screen").new()) end }))
     end
 
     actions = parseActions(os.getenv("LEITOR_ACOES"))

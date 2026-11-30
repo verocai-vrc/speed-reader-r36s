@@ -76,6 +76,11 @@ function P:frame(nowMs, wallS)
     return { slept = slept }
 end
 
+-- O relógio do sistema foi acertado de propósito: o próximo quadro não conta como sono.
+function P:resync()
+    self.mono, self.wall = nil, nil
+end
+
 -- Um botão: conta como atividade. Devolve true se a tela estava escurecida (o aperto só acende).
 function P:activity(nowMs)
     self.lastActivity = nowMs
