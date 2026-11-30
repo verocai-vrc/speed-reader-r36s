@@ -23,7 +23,7 @@ M.DEFAULT_CONFIG = {
     -- rodada 2: tela e sistema
     nightTheme = "", nightStart = 21, nightEnd = 7, esCovers = true,
     -- rodada 3
-    progressBar = "livro",
+    progressBar = "livro", sleepAfter = "sistema", poweroffAfterH = 12,
 }
 
 local function escape(s)

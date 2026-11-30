@@ -1,5 +1,6 @@
 -- Pilha de telas. Cada tela: enter(), update(now), draw(), button(name, rep, now), release(name, now), leave(),
--- e opcionalmente cover() (outra tela entrou por cima) e resume() (voltou a ser a do topo).
+-- e opcionalmente cover() (outra tela entrou por cima), resume() (voltou a ser a do topo), wake(info) (o sistema
+-- dormiu e acordou: info.slept em segundos) e persist() (gravar tudo antes de suspender ou desligar).
 local App = {}
 App.__index = App
 
@@ -52,6 +53,25 @@ end
 function App:draw()
     local top = self:top()
     if top and top.draw then top:draw() end
+end
+
+-- O sistema acordou: avisa todas as telas, do topo para a base.
+function App:wake(info)
+    for i = #self.stack, 1, -1 do
+        local s = self.stack[i]
+        if s.wake then s:wake(info) end
+    end
+end
+
+-- Grava tudo sem fechar as telas (antes de suspender ou desligar): cada tela, a configuração e as estatísticas.
+function App:saveAll()
+    for i = #self.stack, 1, -1 do
+        local s = self.stack[i]
+        if s.persist then pcall(s.persist, s) end
+    end
+    local ctx = self.ctx
+    if ctx.store and ctx.cfg then pcall(ctx.store.saveConfig, ctx.store, ctx.cfg) end
+    if ctx.stats then pcall(ctx.stats.save, ctx.stats) end
 end
 
 -- Fecha todas as telas gravando o que houver: cada uma recebe leave(), do topo para a base.

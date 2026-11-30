@@ -165,4 +165,14 @@ return {
         b:refresh()
         T.eq(b:update(36 * MIN, 1000000 + 36 * 60), "Bateria em 10% · ~2 h de leitura")
     end,
+    ["status lido à parte, para o descanso fora da leitura"] = function()
+        local root = fakeSys()
+        set(root, 50, "Charging")
+        local b = battery.new({ root = root })
+        T.eq(b:charging(), false) -- ainda não leu nada
+        T.eq(b:readStatus(), "Charging"); T.eq(b:charging(), true); T.eq(b:pct(), nil)
+        set(root, 50, "Full")
+        b:readStatus(); T.eq(b:full(), true)
+        T.eq(battery.new({ root = "/nao/existe" }):readStatus(), nil)
+    end,
 }

@@ -55,6 +55,23 @@ local function hours(from, to)
     return list
 end
 
+-- "Dormir quando largado": o primeiro valor mostra os minutos do ArkOS (~/.config/.TIMEOUT).
+local SLEEP = { "sistema", "5", "10", "15", "30", "nunca" }
+local sleepRow = {
+    label = "Dormir quando largado", key = "sleepAfter",
+    value = function(cfg, ctx)
+        local v = cfg.sleepAfter
+        if v == "nunca" then return "Nunca" end
+        if tonumber(v) then return v .. " min" end
+        local m = ctx and ctx.power and ctx.power:systemMinutes()
+        return m and ("Igual ao sistema (" .. m .. " min)") or "Igual ao sistema"
+    end,
+    change = function(cfg, dir) cfg.sleepAfter = cycle(SLEEP, cfg.sleepAfter, dir) end,
+}
+
+-- Só aparece se o console tem o despertador do RTC.
+local function hasRtc(ctx) return ctx and ctx.power and ctx.power:hasRtc() or false end
+
 local VISIBILITY = { { "pausado", "Só pausado" }, { "sempre", "Sempre" }, { "nunca", "Nunca" } }
 
 local NIGHT = { { "", "Desligado" } }
@@ -107,6 +124,13 @@ M.TABS = {
     } },
     { name = "Sistema", rows = {
         { label = "Botões", action = "botoes" },
+        sleepRow,
+        (function()
+            local r = choiceRow("Desligar se dormir mais de", "poweroffAfterH",
+                { { 0, "Nunca" }, { 6, "6 h" }, { 12, "12 h" }, { 24, "24 h" } })
+            r.shown = hasRtc
+            return r
+        end)(),
         yesNo("Capas no EmulationStation", "esCovers"),
         { label = "Remover sistema Livros", action = "remover" },
     } },
@@ -124,7 +148,14 @@ end
 
 function M:enter() self:openTab(self.tab) end
 
-function M:rows() return M.TABS[self.tab].rows end
+-- Linhas da aba atual que se aplicam a este console.
+function M:rows()
+    local out = {}
+    for _, r in ipairs(M.TABS[self.tab].rows) do
+        if not r.shown or r.shown(self.ctx) then out[#out + 1] = r end
+    end
+    return out
+end
 
 function M:openTab(k)
     self.tab, self.selected, self.top = k, 1, 1
@@ -235,7 +266,7 @@ function M:draw()
             return
         end
         draw.print(f, row.label, x, ty, selected and t.foreground or t.muted)
-        local value = row.value(self.ctx.cfg)
+        local value = row.value(self.ctx.cfg, self.ctx)
         local vw = f:getWidth(value)
         local vx = x + w - vw - (selected and 18 or 0)
         draw.print(f, value, vx, ty, selected and t.foreground or t.muted)

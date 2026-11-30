@@ -155,6 +155,66 @@ return {
         T.ok(seen["inacreditável!"]); T.ok(seen["frente."])
         T.ok(s.preview:playing() or s.preview:atEnd())
     end,
+    ["ajustes: dormir mostra os minutos do sistema; desligar só com RTC"] = function()
+        local Settings = require("settings_screen")
+        local cfg = {}
+        for k, v in pairs(store.DEFAULT_CONFIG) do cfg[k] = v end
+        local function sistema(rtc)
+            local s = Settings.new()
+            s.ctx = { cfg = cfg, now = function() return 0 end, store = { saveConfig = function() end },
+                power = { hasRtc = function() return rtc end, systemMinutes = function() return 5 end } }
+            s.app = {}
+            s:enter(); s:button("l1")
+            T.eq(Settings.TABS[s.tab].name, "Sistema")
+            local rows = {}
+            for _, r in ipairs(s:rows()) do rows[r.label] = r end
+            return rows, s
+        end
+        local rows = sistema(false)
+        T.ok(rows["Dormir quando largado"]); T.eq(rows["Desligar se dormir mais de"], nil)
+        local s
+        rows, s = sistema(true)
+        local off, sleep = rows["Desligar se dormir mais de"], rows["Dormir quando largado"]
+        T.ok(off); T.eq(off.value(cfg, s.ctx), "12 h")
+        off.change(cfg, 1); T.eq(off.value(cfg, s.ctx), "24 h"); off.change(cfg, 1); T.eq(cfg.poweroffAfterH, 0)
+        T.eq(off.value(cfg, s.ctx), "Nunca")
+        T.eq(sleep.value(cfg, s.ctx), "Igual ao sistema (5 min)")
+        sleep.change(cfg, 1); T.eq(cfg.sleepAfter, "5"); T.eq(sleep.value(cfg, s.ctx), "5 min")
+        sleep.change(cfg, -1); sleep.change(cfg, -1); T.eq(sleep.value(cfg, s.ctx), "Nunca")
+    end,
+    ["app: acordar e gravar tudo chegam a todas as telas"] = function()
+        local App = require("app")
+        local saved, woke = {}, {}
+        local ctx = { cfg = {}, store = { saveConfig = function() saved[#saved + 1] = "config" end },
+            stats = { save = function() saved[#saved + 1] = "stats" end } }
+        local app = App.new(ctx)
+        local function screen(name)
+            return { wake = function(_, info) woke[#woke + 1] = name .. ":" .. info.slept end,
+                persist = function() saved[#saved + 1] = name end }
+        end
+        app:push(screen("base")); app:push({}); app:push(screen("topo"))
+        app:wake({ slept = 60 })
+        T.eq(table.concat(woke, ","), "topo:60,base:60")
+        app:saveAll()
+        T.eq(table.concat(saved, ","), "topo,base,config,stats")
+    end,
+    ["leitura: acordar pausa a leitura e mostra o contexto na hora"] = function()
+        local r = readerFor(sentences())
+        r:button("a", false, 0); r:update(10)
+        T.ok(r.session:playing()); T.eq(r.ctx.readingNow, true)
+        r:wake({ slept = 600 })
+        T.ok(not r.session:playing()); T.eq(r.ctx.readingNow, false)
+        T.ok(r.session:pausedFor(20) >= session.RESUME_CONTEXT_MS)
+        -- ao continuar, volta ao início da frase, como depois de uma pausa longa
+        r.session:seek(4)
+        r:button("a", false, 30)
+        T.eq(r.session:index(), 3)
+        -- gravar tudo antes de dormir: o progresso do leitor
+        local r2, _, saved = readerFor(sentences())
+        local before = #saved
+        r2:persist()
+        T.eq(#saved, before + 1)
+    end,
     ["leitura: timer de 5 min pede pausa no fim do parágrafo e avisa"] = function()
         local b = bookbuilder.new()
         for _ = 1, 40 do b:paragraph(string.rep("casa ", 99) .. "fim.") end

@@ -35,4 +35,36 @@ if LEITOR_LOVE="$base/nao-existe" PATH="/usr/bin:/bin" bash "$raiz/ports/leitor-
     falha "devia falhar sem LÖVE"
 fi
 
+# 4) suspensão automática do ArkOS: parada enquanto o LÖVE roda e religada depois, mesmo se ele falhar
+bin="$base/bin"
+mkdir -p "$bin"
+cat > "$bin/systemctl" <<'FIM'
+#!/usr/bin/env bash
+if [ "$1" = "is-active" ]; then [ "${AUTOSUSP_ATIVO:-1}" = 1 ]; exit $?; fi
+echo "systemctl $*" >> "$LOG_OUT"
+FIM
+cat > "$bin/sudo" <<'FIM'
+#!/usr/bin/env bash
+[ "$1" = "-n" ] && shift
+exec "$@"
+FIM
+cat > "$base/love-anota" <<'FIM'
+#!/usr/bin/env bash
+echo "love" >> "$LOG_OUT"
+exit "${LOVE_STATUS:-0}"
+FIM
+chmod +x "$bin/systemctl" "$bin/sudo" "$base/love-anota"
+abrir() { PATH="$bin:$PATH" LEITOR_LOVE="$base/love-anota" bash "$raiz/ports/leitor-rsvp/abrir.sh"; }
+esperado="$(printf 'systemctl stop autosuspend\nlove\nsystemctl start autosuspend')"
+LOG_OUT="$base/log4" abrir
+[ "$(cat "$base/log4")" = "$esperado" ] || falha "autosuspend: $(cat "$base/log4")"
+set +e
+LOG_OUT="$base/log5" LOVE_STATUS=3 abrir
+st=$?
+set -e
+[ "$st" = 3 ] || falha "status do LÖVE perdido: $st"
+[ "$(cat "$base/log5")" = "$esperado" ] || falha "autosuspend com erro: $(cat "$base/log5")"
+LOG_OUT="$base/log6" AUTOSUSP_ATIVO=0 abrir
+[ "$(cat "$base/log6")" = "love" ] || falha "autosuspend inativo: $(cat "$base/log6")"
+
 echo "lançador ok"

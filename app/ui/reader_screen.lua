@@ -117,6 +117,7 @@ end
 
 function M:leave()
     self.session:pause()
+    self.ctx.readingNow = false
     local now = self.ctx.now()
     self:collectStats()
     self:save(now)
@@ -175,6 +176,20 @@ end
 function M:cover()
     self.xDownAt, self.peeking, self.peekView = nil, false, nil
     self.session:pause()
+    self.ctx.readingNow = false
+    self:save(self.ctx.now())
+end
+
+-- O sistema dormiu (botão de energia ou descanso): a leitura fica pausada, com o contexto na tela.
+function M:wake()
+    self.xDownAt, self.peeking, self.peekView = nil, false, nil
+    self.session:slept(self.ctx.now())
+    self.ctx.readingNow = false
+end
+
+-- Antes de suspender ou desligar: o tempo lido e o progresso.
+function M:persist()
+    self:collectStats()
     self:save(self.ctx.now())
 end
 
@@ -190,6 +205,7 @@ function M:update(now)
         self.peekView = view
     end
     s:update(now)
+    self.ctx.readingNow = s:playing()
     self:collectStats()
     self:checkTimer(now)
     if s:atEnd() and not self.finishRecorded then

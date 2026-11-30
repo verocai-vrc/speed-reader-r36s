@@ -68,6 +68,13 @@ function M:charging() return self.state == "Charging" end
 function M:full() return self.state == "Full" end
 function M:refresh() self.readAt = -math.huge end
 
+-- Relê só o status (carregando?), sem mexer na carga, na taxa nem nos avisos: o descanso usa fora da leitura.
+function M:readStatus()
+    if not self.dir then return nil end
+    self.state = readLine(self.dir .. "/status") or self.state
+    return self.state
+end
+
 -- O console dormiu `seconds`: a queda desde a última medida não conta na taxa.
 function M:sleptFor(_)
     self.ref = nil

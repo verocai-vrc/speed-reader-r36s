@@ -29,6 +29,14 @@ return {
         assert(fsutil.writeAtomic(dir .. "/brightness", "250\n"))
         T.eq(b:step(1), 100); T.eq(read(dir), 255)
     end,
+    ["brilho: set grava o valor exato, nunca abaixo de 5%"] = function()
+        local dir = fakeBacklight(100, 255)
+        local b = brightness.new({ dir = dir })
+        T.eq(b:set(0), 5); T.eq(read(dir), 13)
+        T.eq(b:set(100), 39); T.eq(read(dir), 100)
+        T.eq(b:set(999), 100); T.eq(read(dir), 255)
+        T.eq(brightness.new({ dir = "/nao/existe" }):set(10), nil)
+    end,
     ["brilho: sem backlight, nil"] = function()
         local b = brightness.new({ dir = "/nao/existe" })
         T.eq(b:get(), nil); T.eq(b:step(1), nil)

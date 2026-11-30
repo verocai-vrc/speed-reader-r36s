@@ -28,9 +28,19 @@ if [ -n "$GPTK" ] && [ -z "${LEITOR_LOVE:-}" ]; then
     GPTK_PID=$!
 fi
 
+# A suspensão automática do ArkOS dormiria o console no meio da leitura (o RSVP não usa botões): o próprio leitor
+# cuida do descanso. Ela volta quando o leitor fecha, por qualquer motivo.
+AUTOSUSP=""
+if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet autosuspend 2>/dev/null; then
+    sudo -n systemctl stop autosuspend >/dev/null 2>&1 && AUTOSUSP=1
+fi
+religar() { [ -n "$AUTOSUSP" ] && sudo -n systemctl start autosuspend >/dev/null 2>&1; AUTOSUSP=""; }
+trap religar EXIT
+
 mkdir -p "$APPDIR/dados"
 "$LOVE" "$APPDIR" "$@" > "$APPDIR/dados/log.txt" 2>&1
 status=$?
+religar
 
 if [ -n "${GPTK_PID:-}" ]; then kill "$GPTK_PID" 2>/dev/null || sudo -n kill -9 "$GPTK_PID" 2>/dev/null || true; fi
 { [ -w /dev/tty1 ] && printf '\033c' > /dev/tty1; } 2>/dev/null || true

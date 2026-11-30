@@ -183,6 +183,13 @@ function S:pause(now)
     self.pausedAt = now or self.lastTick or self.pausedAt
 end
 
+-- O sistema dormiu: pausa e conta a pausa como longa (o contexto aparece já e, ao continuar, a leitura volta ao
+-- início da frase), porque o relógio monotônico não andou durante o sono.
+function S:slept(now)
+    self:pause(now)
+    self.pausedAt = -math.huge
+end
+
 -- Modo da pausa pedida que ainda espera ("frase" ou "paragrafo"), ou nil.
 function S:pausePending()
     if self.pendingPause == "paragrafo" then return "paragrafo" end

@@ -41,12 +41,11 @@ function B:get()
     return value and pct(value, max) or nil
 end
 
--- Sobe (dir = 1) ou desce (-1) um passo. Devolve a nova porcentagem, ou nil sem backlight.
-function B:step(dir)
-    local value, max = self:raw()
-    if not value then return nil end
-    local target = math.floor(value + dir * max * M.STEP + 0.5)
-    target = math.max(math.ceil(max * M.MIN), math.min(max, target))
+-- Grava o valor bruto `target` (entre 5% e o máximo). Devolve a nova porcentagem, ou nil sem backlight.
+function B:set(target)
+    local _, max = self:raw()
+    if not max then return nil end
+    target = math.max(math.ceil(max * M.MIN), math.min(max, math.floor(target + 0.5)))
     local path = self.dir .. "/brightness"
     local f = io.open(path, "w")
     local ok = f and f:write(tostring(target)) and true
@@ -56,6 +55,13 @@ function B:step(dir)
     end
     if not ok then return nil end
     return pct(target, max)
+end
+
+-- Sobe (dir = 1) ou desce (-1) um passo. Devolve a nova porcentagem, ou nil sem backlight.
+function B:step(dir)
+    local value, max = self:raw()
+    if not value then return nil end
+    return self:set(value + dir * max * M.STEP)
 end
 
 return M

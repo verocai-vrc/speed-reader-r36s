@@ -10,10 +10,16 @@ local store = require("store")
 local theme = require("theme")
 local input = require("input")
 local App = require("app")
+local fsutil = require("fsutil")
+local power = require("power")
 
 local ctx, app, inp
 local actions, nextActionAt, framesAfterActions
 local shotFile
+local hourAt = -math.huge -- última leitura da hora para o tema noturno
+local dimmedFrom -- brilho bruto de antes do descanso escurecer a tela
+local swallowed = {} -- botões cujo aperto só acendeu a tela: a repetição e o soltar também não contam
+local statusAt = -math.huge
 
 local function now() return math.floor(love.timer.getTime() * 1000) end
 
@@ -49,7 +55,7 @@ function love.load(arg)
     local st = store.new(p.data)
     local cfg = st:loadConfig()
     -- tema noturno: a hora é lida no máximo uma vez por minuto
-    local hourAt, hour = -math.huge, 12
+    local hour = 12
     ctx = {
         paths = p, store = st, cfg = cfg, now = now, log = log, run = run,
         theme = function()
@@ -61,6 +67,10 @@ function love.load(arg)
         stats = require("stats").load(p.data),
         battery = require("battery").new({ root = os.getenv("LEITOR_BATERIA"), file = p.data .. "/bateria.txt" }),
     }
+    -- descanso, acordar e desligar: só no console (no PC não suspende nem mexe no RTC)
+    local onDevice = fsutil.exists("/home/ark/.config") and os.getenv("LEITOR_SEM_ENERGIA") ~= "1"
+    ctx.power = power.new({ run = run, cfg = cfg, enabled = onDevice,
+        rtc = os.getenv("LEITOR_RTC") or (onDevice and power.RTC) or false })
     -- dicionários abertos na primeira consulta de cada idioma
     local dicts = {}
     ctx.dictionaries = { get = function(lang)
@@ -109,13 +119,79 @@ local function runActions(t)
     end
 end
 
+-- O aperto que acende a tela escurecida pelo descanso não chega às telas (nem a repetição, nem o soltar).
+local function swallow(e, t)
+    if e.name == "quit" then return false end
+    if e.release then
+        local was = swallowed[e.name]
+        swallowed[e.name] = nil
+        return was == true
+    end
+    local lit = ctx.power:activity(t)
+    if lit then swallowed[e.name] = true end
+    return lit or (e.rep and swallowed[e.name]) or false
+end
+
+local function dim()
+    dimmedFrom = dimmedFrom or ctx.brightness:raw()
+    if dimmedFrom then ctx.brightness:set(0) end
+end
+
+local function undim()
+    if dimmedFrom then ctx.brightness:set(dimmedFrom) end
+    dimmedFrom = nil
+end
+
+-- Na tomada? (o status é relido a cada 10 s, também fora da leitura)
+local function plugged(t)
+    if t - statusAt >= 10000 then
+        statusAt = t
+        ctx.battery:readStatus()
+    end
+    return ctx.battery:charging() or ctx.battery:full()
+end
+
+-- Descanso do leitor: escurece, acende, grava e suspende, ou desliga depois de dormir demais.
+local function rest(t, wall)
+    local ev = ctx.power:tick(t, wall, { reading = ctx.readingNow, charging = plugged(t) })
+    if ev == "dim" then
+        dim()
+    elseif ev == "undim" then
+        undim()
+    elseif ev == "sleep" then
+        app:saveAll()
+        ctx.battery:save()
+        undim() -- acorda com a tela normal
+        if not ctx.power:suspend() then dim() end
+    elseif ev == "poweroff" then
+        app:saveAll()
+        ctx.battery:save()
+        ctx.power:clearAlarm()
+        undim()
+        ctx.power:poweroff()
+    end
+end
+
 function love.update()
-    local t = now()
+    local t, wall = now(), os.time()
+    local woke = ctx.power:frame(t, wall)
+    if woke then
+        -- o sistema dormiu: bateria e hora relidas já, botões soltos, leitura pausada
+        ctx.battery:sleptFor(woke.slept)
+        ctx.battery:refresh()
+        hourAt, statusAt = -math.huge, -math.huge
+        inp:reset()
+        swallowed = {}
+        app:wake(woke)
+    end
     for _, e in ipairs(inp:poll(t)) do
-        if e.release then app:release(e.name, t) else app:button(e.name, e.rep, t) end
+        if not swallow(e, t) then
+            if e.release then app:release(e.name, t) else app:button(e.name, e.rep, t) end
+        end
     end
     if #actions > 0 then runActions(t) end
     app:update(t)
+    rest(t, wall)
     if shotFile and #actions == 0 and t >= nextActionAt then
         framesAfterActions = (framesAfterActions or 0) + 1
         if framesAfterActions == 30 then
@@ -147,6 +223,8 @@ function love.focus(focused) if not focused then inp:reset() end end
 function love.quit()
     app:shutdown()
     ctx.battery:save()
+    ctx.power:clearAlarm()
+    undim()
     -- depois que as telas gravaram o progresso: nomes, descrições e capas no EmulationStation
     if ctx.cfg.esCovers then
         local ok, res = pcall(require("gamelist").sync, ctx.paths.books, ctx.store)
