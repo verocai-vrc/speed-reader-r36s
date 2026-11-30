@@ -322,6 +322,19 @@ function S:remainingMs()
     return (self.n - self.i) * math.floor(60000 / self.cfg.wpm)
 end
 
+-- Posição (0..1) dentro do capítulo da palavra atual; antes do primeiro capítulo, dentro desse trecho; sem
+-- capítulos, o progresso do livro.
+function S:chapterProgress()
+    local chapters = self.book.chapters
+    if #chapters == 0 then return self:progress() end
+    local c = self.book:chapterOf(self.i)
+    local first = c and chapters[c].first or 1
+    local nextChapter = chapters[(c or 0) + 1]
+    local last = nextChapter and (nextChapter.first - 1) or self.n
+    if last < first then return 1 end
+    return (self.i - first + 1) / (last - first + 1)
+end
+
 -- Tempo das palavras que faltam até o fim do capítulo atual (ou do livro, no último).
 function S:chapterRemainingMs()
     local chapters = self.book.chapters

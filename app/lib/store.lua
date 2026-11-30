@@ -22,6 +22,8 @@ M.DEFAULT_CONFIG = {
     longWords = "dividir", readingTimerMin = 0,
     -- rodada 2: tela e sistema
     nightTheme = "", nightStart = 21, nightEnd = 7, esCovers = true,
+    -- rodada 3
+    progressBar = "livro",
 }
 
 local function escape(s)

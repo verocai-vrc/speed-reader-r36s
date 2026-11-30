@@ -382,7 +382,13 @@ function M.footerText(cfg, s)
     elseif cfg.footer == "livro" then
         return remaining(s:remainingMs())
     end
+    if cfg.progressBar == "capitulo" then return math.floor(s:chapterProgress() * 100) .. "% do capítulo" end
     return math.floor(s:progress() * 100) .. "%"
+end
+
+-- Fração da barra de progresso: do livro inteiro ou do capítulo atual.
+function M.barFraction(cfg, s)
+    return cfg.progressBar == "capitulo" and s:chapterProgress() or s:progress()
 end
 
 function M:drawTop(t, now, playing)
@@ -426,7 +432,7 @@ function M:drawBottom(t, playing, now)
         draw.print(f, text, draw.W - draw.MARGIN - textW, y, t.subtle)
         local bx = draw.MARGIN + (playing and 0 or (f:getWidth("1000 ppm") + 16))
         local bw = draw.W - draw.MARGIN - textW - 16 - bx
-        draw.progressBar(bx, y + f:getHeight() / 2 - 1, bw, 3, s:progress(), t)
+        draw.progressBar(bx, y + f:getHeight() / 2 - 1, bw, 3, M.barFraction(cfg, s), t)
     elseif notice then -- o aviso de página aparece mesmo com o progresso oculto
         draw.print(f, notice, draw.W - draw.MARGIN - f:getWidth(notice), y, t.subtle)
     end

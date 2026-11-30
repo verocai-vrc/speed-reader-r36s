@@ -192,6 +192,22 @@ return {
         r:release("select", 900)
         T.ok(not r.showControls)
     end,
+    ["leitura: barra e porcentagem por capítulo"] = function()
+        local Reader = require("reader_screen")
+        local b = bookbuilder.new()
+        b:chapter("A"); b:paragraph("a b c d e f g h i j")
+        b:chapter("B"); b:paragraph("k l m n o p q r s t")
+        local book = b:build({ title = "T" })
+        local cfg = {}
+        for k, v in pairs(store.DEFAULT_CONFIG) do cfg[k] = v end
+        local s = session.new(book, cfg, 16)
+        cfg.footer = "porcentagem"
+        T.eq(cfg.progressBar, "livro")
+        T.eq(Reader.footerText(cfg, s), "80%"); T.eq(Reader.barFraction(cfg, s), 0.8)
+        cfg.progressBar = "capitulo"
+        T.eq(Reader.footerText(cfg, s), "60% do capítulo"); T.eq(Reader.barFraction(cfg, s), 0.6)
+        T.ok(row("Barra de progresso"), "sem linha de ajuste")
+    end,
     ["leitura: pausado mostra a porcentagem; lendo, só o ícone"] = function()
         local draw = require("draw")
         local r = readerFor(sentences(), nil, { showStatus = "sempre" })

@@ -100,6 +100,7 @@ M.TABS = {
         choiceRow("Palavras longas demais", "longWords", { { "dividir", "Dividir" }, { "diminuir", "Diminuir" } }),
         choiceRow("Rodapé", "footer", { { "porcentagem", "Porcentagem" }, { "capitulo", "Tempo do capítulo" },
             { "livro", "Tempo do livro" } }),
+        choiceRow("Barra de progresso", "progressBar", { { "livro", "Livro inteiro" }, { "capitulo", "Capítulo atual" } }),
         choiceRow("Mostrar capítulo", "showChapter", VISIBILITY),
         choiceRow("Mostrar progresso", "showProgress", VISIBILITY),
         choiceRow("Mostrar bateria e hora", "showStatus", VISIBILITY),
