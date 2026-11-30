@@ -120,8 +120,9 @@ for f in "${ARQS[@]}" "${DICS[@]}"; do precisa=$((precisa + $(stat -c %s "$f")))
 livre=$(df -B1 --output=avail "$DESTINO" | tail -n1)
 [ "$livre" -gt "$precisa" ] || { echo "ERRO: espaço insuficiente em $DESTINO." >&2; exit 1; }
 
-# FAT/exFAT: sem dono nem permissões; datas com 2 s de precisão.
-RS=(rsync -rt --modify-window=2)
+# FAT/exFAT: sem dono nem permissões; datas com 2 s de precisão. --checksum compara o conteúdo: um arquivo
+# danificado no cartão com o mesmo tamanho e a mesma data (exFAT com mapa de espaço estragado) é regravado.
+RS=(rsync -rt --modify-window=2 --checksum)
 mkdir -p "$DESTINO/ports/leitor-rsvp" "$DESTINO/books"
 "${RS[@]}" --delete --exclude dados/ --exclude dicionarios/ --exclude dicionarios-LEIAME.txt \
     "$AQUI/app/" "$DESTINO/ports/leitor-rsvp/"

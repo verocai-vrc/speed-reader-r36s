@@ -74,4 +74,16 @@ saida="$(bash instalar-no-cartao.sh --destino "$d4" 2>&1)" || falha "reinstalaç
 echo "$saida" | grep -q "Sem dicionários (rode tools/dicionario.py; veja o README)." || falha "sem aviso: $saida"
 echo "$saida" | grep -q "INSTALADO_OK" || falha "a verificação falhou com os dicionários antigos: $saida"
 
+# 6) arquivo danificado no cartão com o mesmo tamanho e a mesma data (exFAT que grava um arquivo por cima de outro):
+#    reinstalar compara o conteúdo e regrava
+alvo="$d4/ports/leitor-rsvp/lib/power.lua"
+dano="$d4/ports/leitor-rsvp/dicionarios/pt.dat"
+for f in "$alvo" "$dano"; do
+    tam=$(stat -c %s "$f"); cp -p "$f" "$base/ref"
+    head -c "$tam" /dev/zero | tr '\0' 'x' > "$f"; touch -r "$base/ref" "$f"
+done
+saida="$(bash instalar-no-cartao.sh --destino "$d4" --dicionarios "$dic" 2>&1)" || falha "reinstalação com arquivo danificado: $saida"
+cmp -s app/lib/power.lua "$alvo" || falha "power.lua danificado não foi regravado"
+cmp -s "$dic/pt.dat" "$dano" || falha "pt.dat danificado não foi regravado"
+
 echo "instalador ok"
