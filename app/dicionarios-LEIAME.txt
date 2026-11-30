@@ -1,0 +1,12 @@
+Dicionários do Leitor RSVP
+==========================
+
+Esta pasta guarda os dicionários usados pelo R3 (Consultar): pt.dat, pt.idx e pt.fold (português) e
+en.dat, en.idx e en.fold (inglês). Eles são gerados no PC a partir do reader.dict e copiados pelo
+instalador; veja a seção "Dicionário" do README.
+
+Dados: reader.dict (https://reader-dict.com), feitos a partir do Wikcionário / Wiktionary.
+Licença: Creative Commons Atribuição-CompartilhaIgual 4.0 (CC BY-SA 4.0),
+https://creativecommons.org/licenses/by-sa/4.0/
+Os arquivos desta pasta são uma adaptação (texto convertido para o formato do leitor), sob a mesma
+licença.

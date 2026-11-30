@@ -53,3 +53,16 @@ Todas sob a SIL Open Font License 1.1. O texto de cada licença está ao lado da
 | Literata | `app/fonts/literata/OFL.txt` |
 | Noto Serif JP | `app/fonts/noto-serif-japanese/OFL.txt` |
 | OpenDyslexic | `app/fonts/opendyslexic/OFL.txt` |
+
+## Dicionários (reader.dict / Wikcionário)
+
+- Projeto: reader.dict, https://www.reader-dict.com (dicionários para leitores de e-book feitos a partir do
+  Wikcionário / Wiktionary).
+- Arquivos usados: `dict-pt-pt-noetym.df.bz2` e `dict-en-en-noetym.df.bz2` (versões sem etimologia).
+- Licença dos dados: Creative Commons Atribuição-CompartilhaIgual 4.0 Internacional (CC BY-SA 4.0),
+  https://creativecommons.org/licenses/by-sa/4.0/ — o texto dos verbetes é dos colaboradores do Wikcionário.
+- O que o leitor faz com eles: `tools/dicionario.py` converte os arquivos para texto simples com índice
+  (`.dat`, `.idx`, `.fold`). Os arquivos gerados são uma adaptação sob a mesma licença CC BY-SA 4.0. Eles **não
+  estão neste repositório**: cada pessoa baixa e converte no próprio PC, e o instalador os copia para o
+  cartão junto com `dicionarios/LEIAME.txt`, que repete este aviso.
+- O código do leitor (MIT) não deriva dos dicionários; só os lê.

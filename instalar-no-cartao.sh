@@ -2,9 +2,10 @@
 # Instala o Leitor RSVP na partição EASYROMS do cartão do R36S, pelo PC. Não toca na partição root:
 # o registro do sistema "Livros" no EmulationStation acontece no console, na primeira abertura.
 #
-# Uso: bash instalar-no-cartao.sh [--livros ARQUIVO_OU_PASTA]... [--sem-backup] [--destino DIR]
+# Uso: bash instalar-no-cartao.sh [--livros ARQUIVO_OU_PASTA]... [--dicionarios DIR] [--sem-backup] [--destino DIR]
 #   --livros      copia .epub, .txt e .rsvp (de uma pasta, sem subpastas) para books/; pode repetir.
 #                 .mobi, .azw3, .azw, .fb2, .docx e .odt viram EPUB com o ebook-convert do Calibre
+#   --dicionarios pasta com os dicionários gerados por tools/dicionario.py (padrão: .dicionarios)
 #   --sem-backup  instala mesmo sem a imagem de backup em ../cartao-fabrica
 #   --destino     instala numa pasta qualquer em vez do cartão (para testes; dispensa o backup)
 set -euo pipefail
@@ -17,12 +18,14 @@ EBOOK_CONVERT="${LEITOR_EBOOK_CONVERT:-ebook-convert}"
 CONV=""
 trap '[ -z "$CONV" ] || rm -rf -- "$CONV"' EXIT
 
-uso() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; }
+DICIONARIOS="${LEITOR_DICIONARIOS_DIR:-$AQUI/.dicionarios}"
+uso() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; }
 while [ $# -gt 0 ]; do
     case "$1" in
         --sem-backup) SEM_BACKUP=1 ;;
         --livros) LIVROS+=("${2:?--livros precisa de um caminho}"); shift ;;
         --destino) DESTINO="${2:?--destino precisa de uma pasta}"; shift ;;
+        --dicionarios) DICIONARIOS="${2:?--dicionarios precisa de uma pasta}"; shift ;;
         -h|--help) uso; exit 0 ;;
         *) echo "Opção desconhecida: $1" >&2; uso >&2; exit 2 ;;
     esac
@@ -104,15 +107,30 @@ for f in "${ARQS[@]}"; do
 done
 ARQS=("${FINAIS[@]}")
 
+# Dicionários (só os arquivos gerados; ficam numa pasta à parte, que a cópia do app não apaga).
+DICS=()
+if [ -d "$DICIONARIOS" ]; then
+    while IFS= read -r -d '' f; do DICS+=("$f"); done \
+        < <(find "$DICIONARIOS" -maxdepth 1 -type f \( -name '*.idx' -o -name '*.fold' -o -name '*.dat' \) -print0 | sort -z)
+fi
+[ "${#DICS[@]}" -gt 0 ] || echo "Sem dicionários (rode tools/dicionario.py; veja o README)."
+
 precisa=$(du -sb --exclude=dados "$AQUI/app" | cut -f1)
-for f in "${ARQS[@]}"; do precisa=$((precisa + $(stat -c %s "$f"))); done
+for f in "${ARQS[@]}" "${DICS[@]}"; do precisa=$((precisa + $(stat -c %s "$f"))); done
 livre=$(df -B1 --output=avail "$DESTINO" | tail -n1)
 [ "$livre" -gt "$precisa" ] || { echo "ERRO: espaço insuficiente em $DESTINO." >&2; exit 1; }
 
 # FAT/exFAT: sem dono nem permissões; datas com 2 s de precisão.
 RS=(rsync -rt --modify-window=2)
 mkdir -p "$DESTINO/ports/leitor-rsvp" "$DESTINO/books"
-"${RS[@]}" --delete --exclude dados/ "$AQUI/app/" "$DESTINO/ports/leitor-rsvp/"
+"${RS[@]}" --delete --exclude dados/ --exclude dicionarios/ --exclude dicionarios-LEIAME.txt \
+    "$AQUI/app/" "$DESTINO/ports/leitor-rsvp/"
+mkdir -p "$DESTINO/ports/leitor-rsvp/dicionarios"
+"${RS[@]}" "$AQUI/app/dicionarios-LEIAME.txt" "$DESTINO/ports/leitor-rsvp/dicionarios/LEIAME.txt"
+for f in "${DICS[@]}"; do
+    echo "  dicionário: $(basename "$f")"
+    "${RS[@]}" "$f" "$DESTINO/ports/leitor-rsvp/dicionarios/"
+done
 "${RS[@]}" "$AQUI/ports/Leitor RSVP.sh" "$DESTINO/ports/"
 [ -e "$DESTINO/books/$EXEMPLO" ] || "${RS[@]}" "$AQUI/app/exemplo/$EXEMPLO" "$DESTINO/books/"
 for f in "${ARQS[@]}"; do
@@ -123,10 +141,14 @@ sync
 
 # Verificação byte a byte do que foi copiado.
 erro=0
-diff -rq --exclude=dados "$AQUI/app" "$DESTINO/ports/leitor-rsvp" || erro=1
+diff -rq --exclude=dados --exclude=dicionarios --exclude=dicionarios-LEIAME.txt "$AQUI/app" "$DESTINO/ports/leitor-rsvp" \
+    || erro=1
+for f in "${DICS[@]}"; do
+    cmp -s "$f" "$DESTINO/ports/leitor-rsvp/dicionarios/$(basename "$f")" || { echo "difere: $(basename "$f")"; erro=1; }
+done
 cmp -s "$AQUI/ports/Leitor RSVP.sh" "$DESTINO/ports/Leitor RSVP.sh" || { echo "difere: Leitor RSVP.sh"; erro=1; }
 for f in "${ARQS[@]}"; do
     cmp -s "$f" "$DESTINO/books/$(basename "$f")" || { echo "difere: $(basename "$f")"; erro=1; }
 done
 [ "$erro" = 0 ] || { echo "ERRO: a cópia não confere." >&2; exit 1; }
-echo "INSTALADO_OK em $DESTINO: ports/leitor-rsvp, ports/Leitor RSVP.sh e ${#ARQS[@]} livro(s) em books/."
+echo "INSTALADO_OK em $DESTINO: ports/leitor-rsvp, ports/Leitor RSVP.sh, ${#DICS[@]} arquivo(s) de dicionário e ${#ARQS[@]} livro(s) em books/."

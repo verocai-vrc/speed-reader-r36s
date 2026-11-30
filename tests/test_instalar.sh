@@ -6,6 +6,8 @@ cd "$(dirname "$0")/.."
 base="$(mktemp -d)"
 trap 'rm -rf -- "${base:?}"' EXIT
 falha() { echo "FALHA: $*" >&2; exit 1; }
+# os dicionários de verdade (.dicionarios, ~130 MB) ficam de fora; o caso 5 usa uns falsos
+export LEITOR_DICIONARIOS_DIR="$base/sem-dicionarios"
 
 src="$base/livros"
 mkdir -p "$src" "$base/bin"
@@ -51,5 +53,25 @@ ls "$d2/books" | grep -qiE '\.(mobi|fb2|docx)$|Um Livro|texto|outro' && falha "c
 d3="$base/d3"
 PATH="$base/bin:$PATH" bash instalar-no-cartao.sh --destino "$d3" --livros "$src/texto.docx" >/dev/null 2>&1 || falha "arquivo único"
 [ -f "$d3/books/texto.epub" ] || falha "arquivo único não convertido: $(ls "$d3/books")"
+
+# 5) dicionários: copiados com o LEIAME; instalar de novo sem eles não apaga a pasta; sem eles, aviso
+dic="$base/dic"
+mkdir -p "$dic"
+for f in pt.idx pt.fold pt.dat; do echo "falso $f" > "$dic/$f"; done
+echo "não vai" > "$dic/notas.txt"
+d4="$base/d4"
+saida="$(bash instalar-no-cartao.sh --destino "$d4" --dicionarios "$dic" 2>&1)" || falha "com dicionários: $saida"
+for f in pt.idx pt.fold pt.dat LEIAME.txt; do
+    [ -f "$d4/ports/leitor-rsvp/dicionarios/$f" ] || falha "faltou dicionarios/$f: $(ls "$d4/ports/leitor-rsvp/dicionarios")"
+done
+cmp -s "$dic/pt.dat" "$d4/ports/leitor-rsvp/dicionarios/pt.dat" || falha "pt.dat difere"
+[ -e "$d4/ports/leitor-rsvp/dicionarios/notas.txt" ] && falha "copiou o que não é dicionário"
+[ -e "$d4/ports/leitor-rsvp/dicionarios-LEIAME.txt" ] && falha "LEIAME fora da pasta dos dicionários"
+echo "$saida" | grep -q "Sem dicionários" && falha "aviso com dicionários: $saida"
+echo "$saida" | grep -q "INSTALADO_OK" || falha "sem INSTALADO_OK com dicionários: $saida"
+saida="$(bash instalar-no-cartao.sh --destino "$d4" 2>&1)" || falha "reinstalação sem dicionários: $saida"
+[ -f "$d4/ports/leitor-rsvp/dicionarios/pt.idx" ] || falha "reinstalação apagou os dicionários"
+echo "$saida" | grep -q "Sem dicionários (rode tools/dicionario.py; veja o README)." || falha "sem aviso: $saida"
+echo "$saida" | grep -q "INSTALADO_OK" || falha "a verificação falhou com os dicionários antigos: $saida"
 
 echo "instalador ok"
