@@ -145,6 +145,7 @@ M.TABS = {
             return r
         end)(),
         { label = "Data e hora", action = "relogio" },
+        { label = "Diagnóstico", action = "diagnostico" },
         yesNo("Capas no EmulationStation", "esCovers"),
         { label = "Remover sistema Livros", action = "remover" },
     } },
@@ -204,6 +205,8 @@ function M:button(name)
         self.app:push(require("controls_screen").new())
     elseif name == "a" and row.action == "relogio" then
         self.app:push(require("clock_screen").new())
+    elseif name == "a" and row.action == "diagnostico" then
+        self.app:push(require("diag_screen").new())
     elseif name == "b" then self.app:pop()
     end
 end

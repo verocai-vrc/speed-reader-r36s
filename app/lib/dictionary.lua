@@ -165,6 +165,13 @@ end
 
 -- Verbetes da palavra: a chave, sem acento, a parte antes do hífen e (inglês) sem o 's. Remissão traz o alvo junto.
 function D:lookup(word)
+    local t0 = os.clock()
+    local res = self:find(word)
+    self.lastMs = (os.clock() - t0) * 1000 -- para o diagnóstico
+    return res
+end
+
+function D:find(word)
     local res = { entries = {}, tried = {} }
     local key = M.normalize(word)
     if not key then return res end

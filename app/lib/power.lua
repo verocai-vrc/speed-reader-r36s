@@ -104,6 +104,14 @@ function P:armAlarm(wallS)
     return tee(self, math.floor(wallS) + h * 3600)
 end
 
+-- Teste do Diagnóstico: despertador para daqui a `seconds`; o descanso não o regrava durante um minuto.
+function P:armIn(wallS, seconds, nowMs)
+    if not self.enabled or not self:hasRtc() then return false end
+    tee(self, 0)
+    self.armed, self.alarmAt = true, nowMs
+    return tee(self, math.floor(wallS) + seconds)
+end
+
 function P:clearAlarm()
     if not self.armed then return false end
     self.armed, self.alarmAt = false, nil
@@ -132,6 +140,7 @@ function P:tick(nowMs, wallS, state)
     local idle = nowMs - self.lastActivity
     if idle >= timeout and not state.charging and self:canSuspend() then
         self.lastActivity, self.dimmed = nowMs, false -- quem chama volta o brilho antes de suspender
+        self.resting = true
         return "sleep"
     end
     if idle >= timeout - M.DIM_BEFORE_MS and not self.dimmed then
@@ -147,11 +156,14 @@ function P:canSuspend()
     return self.sudoOk
 end
 
--- Suspende o sistema. Se falhar, a tela continua escura e a próxima tentativa espera o tempo inteiro.
+-- Suspende o sistema. Se o descanso pediu e falhou, a tela continua escura e a próxima tentativa espera o tempo
+-- inteiro.
 function P:suspend()
     if not self.enabled then return false end
+    local resting = self.resting
+    self.resting = nil
     local ok = self.run("sudo -n systemctl suspend")
-    if not ok then self.dimmed = true end
+    if not ok and resting then self.dimmed = true end
     return ok and true or false
 end
 

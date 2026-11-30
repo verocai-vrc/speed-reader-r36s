@@ -78,8 +78,6 @@ function love.load(arg)
     local sysRun = onDevice and run or function() return false end
     ctx.clock = { zoneinfo = clock.ZONEINFO, localtime = clock.LOCALTIME,
         apply = function(req) return clock.apply(req, sysRun) end }
-    log(string.format("hora: local %s, UTC %s, fuso %s", os.date("%d/%m/%Y %H:%M"), os.date("!%d/%m/%Y %H:%M"),
-        tostring(clock.currentZone())))
     -- ligar o console direto no leitor (gancho no script do EmulationStation)
     local hookOpts = { abrir = p.app .. "/abrir.sh", run = run, tmp = p.tmp }
     ctx.boothook = {
@@ -127,6 +125,10 @@ function love.load(arg)
         local ok = ctx.boothook.apply(cfg.bootMode)
         if ok then app:push(require("message_screen").new("O leitor voltou a abrir ao ligar.")) end
     end
+
+    -- o diagnóstico também vai para o log.txt (bateria, hora, fuso, RTC, suspensão, gancho, dicionários)
+    local okDiag, lines = pcall(require("diag").lines, ctx)
+    if okDiag then for _, l in ipairs(lines) do log(l) end else log("diagnóstico: " .. tostring(lines)) end
 
     -- sem internet o console nunca acerta a hora: relógio claramente errado avisa uma vez
     if clock.looksWrong(tonumber(os.date("%Y")) or 0) then

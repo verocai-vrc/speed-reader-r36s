@@ -207,7 +207,7 @@ return {
         s:button("right")
         T.eq(calls[2], "biblioteca"); T.eq(cfg.bootMode, "livro"); T.eq(s.toast.text, "Nada foi alterado.")
     end,
-    ["ajustes: Data e hora abre a tela"] = function()
+    ["ajustes: Data e hora e Diagnóstico abrem as telas"] = function()
         local Settings = require("settings_screen")
         local cfg = {}
         for k, v in pairs(store.DEFAULT_CONFIG) do cfg[k] = v end
@@ -223,6 +223,10 @@ return {
         T.eq(s:rows()[s.selected].label, "Data e hora")
         s:button("a")
         T.ok(pushed[1] and getmetatable(pushed[1]) == require("clock_screen"))
+        s:button("down")
+        T.eq(s:rows()[s.selected].label, "Diagnóstico")
+        s:button("a")
+        T.ok(pushed[2] and getmetatable(pushed[2]) == require("diag_screen"))
     end,
     ["data e hora: ←/→ mudam e o dia respeita o mês"] = function()
         local Clock = require("clock_screen")

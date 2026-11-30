@@ -175,4 +175,13 @@ return {
         b:readStatus(); T.eq(b:full(), true)
         T.eq(battery.new({ root = "/nao/existe" }):readStatus(), nil)
     end,
+    ["leitura avulsa (diagnóstico) não aprende nem gasta o aviso"] = function()
+        local root = fakeSys()
+        set(root, 9, "Discharging", 3612000)
+        local b = battery.new({ root = root })
+        b:read()
+        T.eq(b:pct(), 9); T.eq(b:status(), "Discharging"); T.eq(b:voltage(), 3.612)
+        T.eq(b:estimate(), nil)
+        T.eq(b:update(0, 1000000), "Bateria em 10%")
+    end,
 }

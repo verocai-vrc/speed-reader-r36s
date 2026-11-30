@@ -68,6 +68,15 @@ function M:charging() return self.state == "Charging" end
 function M:full() return self.state == "Full" end
 function M:refresh() self.readAt = -math.huge end
 
+-- Lê carga, status e tensão agora, sem aprender a taxa nem gastar os avisos (o diagnóstico usa).
+function M:read()
+    if not self.dir then return end
+    self.value = tonumber(readLine(self.dir .. "/capacity") or "")
+    self.state = readLine(self.dir .. "/status")
+    local uv = tonumber(readLine(self.dir .. "/voltage_now") or "")
+    self.volts = uv and uv / 1000000 or nil
+end
+
 -- Relê só o status (carregando?), sem mexer na carga, na taxa nem nos avisos: o descanso usa fora da leitura.
 function M:readStatus()
     if not self.dir then return nil end
@@ -141,10 +150,7 @@ function M:update(nowMs, wallS)
     self.lastNow, self.lastWall = nowMs, wallS
     if nowMs - self.readAt < M.EVERY_MS or not self.dir then return nil end
     self.readAt = nowMs
-    self.value = tonumber(readLine(self.dir .. "/capacity") or "")
-    self.state = readLine(self.dir .. "/status")
-    local uv = tonumber(readLine(self.dir .. "/voltage_now") or "")
-    self.volts = uv and uv / 1000000 or nil
+    self:read()
     if not self.value then return nil end
     self:learn(nowMs)
     return self:warning()
