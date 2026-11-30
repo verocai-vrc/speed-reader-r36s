@@ -76,7 +76,7 @@ function love.load(arg)
         rtc = os.getenv("LEITOR_RTC") or (onDevice and power.RTC) or false })
     -- data, hora e fuso do sistema (fora do console os comandos não rodam)
     local sysRun = onDevice and run or function() return false end
-    ctx.clock = { zoneinfo = clock.ZONEINFO, localtime = clock.LOCALTIME,
+    ctx.clock = { zoneinfo = clock.ZONEINFO, localtime = os.getenv("LEITOR_LOCALTIME") or clock.LOCALTIME,
         apply = function(req) return clock.apply(req, sysRun) end }
     -- ligar o console direto no leitor (gancho no script do EmulationStation)
     local hookOpts = { abrir = p.app .. "/abrir.sh", run = run, tmp = p.tmp }
