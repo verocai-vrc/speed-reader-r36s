@@ -260,10 +260,30 @@ return {
         local p = saved[#saved]
         T.eq(p.author, ""); T.eq(type(p.remainingMs), "number"); T.eq(p.finished, false)
         T.eq(p.chapters, 0); T.eq(p.images, 0)
+        T.eq(p.pageLabel, nil) -- livro sem páginas
         r.session:seek(8); r.session:play(0); r:update(5000)
         T.ok(r.session:atEnd())
         r:save(5000)
         T.eq(saved[#saved].finished, true)
+    end,
+    ["leitura: progresso grava a página atual"] = function()
+        local book = sentences()
+        book.pages = { { first = 1, label = "1", kind = "virtual" }, { first = 5, label = "2", kind = "virtual" } }
+        local r, _, saved = readerFor(book)
+        T.eq(saved[#saved].pageLabel, "~1")
+        r.session:seek(6); r:save(10)
+        T.eq(saved[#saved].pageLabel, "~2"); T.eq(saved[#saved].pagesLabel, "~2")
+        local Reader = require("reader_screen")
+        book.pages = { { first = 3, label = "89", kind = "impressa" } }
+        T.eq(Reader.currentPageLabel(book, 3), "89"); T.eq(Reader.currentPageLabel(book, 2), nil)
+    end,
+    ["biblioteca: porcentagem, página atual e total"] = function()
+        local Lib = require("library_screen")
+        T.eq(Lib.progressText({ progress = 0.42, pageLabel = "89", pagesLabel = "624" }), "42% · p. 89/624")
+        T.eq(Lib.progressText({ progress = 0.42, pageLabel = "~12", pagesLabel = "~412" }), "42% · ~p. 12/412")
+        T.eq(Lib.progressText({ progress = 0.42, pagesLabel = "624" }), "42%")
+        T.eq(Lib.progressText({ progress = 0.42, pageLabel = "89", pagesLabel = "624", finished = true }), "")
+        T.eq(Lib.progressText({}), "")
     end,
     ["leitura: Select marca a frase atual e desmarca"] = function()
         local r = readerFor(sentences())

@@ -127,6 +127,18 @@ function M.subtitle(it)
     return table.concat(parts, " · ")
 end
 
+-- Canto direito do item: "42% · p. 89/624", "42% · ~p. 12/412", "42%" ou "" (novo ou lido).
+function M.progressText(it)
+    if not it.progress or it.finished then return "" end
+    local text = math.floor(it.progress * 100) .. "%"
+    if it.pageLabel and it.pagesLabel then
+        local approx = it.pageLabel:sub(1, 1) == "~"
+        text = text .. " · " .. (approx and "~" or "") .. "p. " .. it.pageLabel:gsub("^~", "") .. "/"
+            .. it.pagesLabel:gsub("^~", "")
+    end
+    return text
+end
+
 function M:drawItem(row, y, selected, t)
     local it = row.item
     local x, w, h = draw.MARGIN + 4, draw.W - 2 * draw.MARGIN - 8, M.ROW_H - 4
@@ -138,7 +150,7 @@ function M:drawItem(row, y, selected, t)
     end
     draw.cover(self:coverOf(it), it.title, x, y + (h - M.COVER_H) / 2, M.COVER_W, M.COVER_H, t)
     local f, small = draw.ui(20), draw.ui(15)
-    local right = it.progress and not it.finished and (math.floor(it.progress * 100) .. "%") or ""
+    local right = M.progressText(it)
     local rw = small:getWidth(right)
     draw.print(small, right, x + w - rw, y + 10, t.subtle)
     local tx = x + M.COVER_W + 12

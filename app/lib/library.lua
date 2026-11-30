@@ -30,6 +30,7 @@ function M.scan(booksDir, store)
                 else item.finished = item.progress ~= nil and p.index >= p.count end
                 if type(p.chapters) == "number" then item.chapters = p.chapters end
                 if type(p.pagesLabel) == "string" then item.pagesLabel = p.pagesLabel end
+                if type(p.pageLabel) == "string" then item.pageLabel = p.pageLabel end
                 if type(p.images) == "number" then item.images = p.images end
             end
             items[#items + 1] = item

@@ -56,10 +56,11 @@ return {
         s:saveProgress(key, { index = 10, count = 10, title = "X" })
         T.eq(library.scan(books, s)[1].finished, true) -- chegou ao fim
         s:saveProgress(key, { index = 10, count = 10, title = "X", author = "Ana", remainingMs = 0, finished = false,
-            chapters = 3, pagesLabel = "~12", images = 2 })
+            chapters = 3, pagesLabel = "~12", pageLabel = "~4", images = 2 })
         it = library.scan(books, s)[1]
         T.eq(it.author, "Ana"); T.eq(it.finished, false); T.eq(it.remainingMs, 0)
         T.eq(it.chapters, 3); T.eq(it.pagesLabel, "~12"); T.eq(it.images, 2); T.eq(it.words, 10)
+        T.eq(it.pageLabel, "~4") -- biblioteca: lê pageLabel do progresso
     end,
     ["capas: meta cover, cover-image e a primeira imagem do primeiro documento"] = function()
         local function href(f)

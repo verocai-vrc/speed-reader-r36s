@@ -57,13 +57,22 @@ function M.pagesLabel(book)
     return (last.kind == "virtual" and "~" or "") .. last.label
 end
 
+-- Rótulo da página da palavra i: "89" (impressa), "~12" (virtual) ou nil (antes da primeira ou sem páginas).
+function M.currentPageLabel(book, i)
+    local k = book:pageOf(i)
+    if not k then return nil end
+    local page = book.pages[k]
+    return (page.kind == "virtual" and "~" or "") .. page.label
+end
+
 function M:save(now)
     local s, book = self.session, self.book
     if s:atEnd() then self.finished = true end
     self.ctx.store:saveProgress(self.item.key, { index = s:index(), wpm = self.ctx.cfg.wpm, lastRead = os.time(),
         title = book.title ~= "" and book.title or self.item.title, count = book:count(),
         cacheVersion = storelib.CACHE_VERSION, author = book.author or "", remainingMs = s:remainingMs(),
-        finished = self.finished, chapters = #book.chapters, pagesLabel = M.pagesLabel(book), images = #book.images })
+        finished = self.finished, chapters = #book.chapters, pagesLabel = M.pagesLabel(book), images = #book.images,
+        pageLabel = M.currentPageLabel(book, s:index()) })
     s:saved(now)
 end
 
