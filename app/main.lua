@@ -208,6 +208,19 @@ local function rest(t, wall)
     end
 end
 
+-- Erro de Lua: desarma o despertador, acende a tela, grava, e a tela de erro do LÖVE fecha sozinha (ver crash.lua).
+love.errorhandler = require("crash").handler({
+    default = love.errorhandler or love.errhand,
+    log = log,
+    clock = function() return love.timer.getTime() end,
+    cleanup = {
+        function() ctx.power:clearAlarm() end,
+        function() undim() end,
+        function() app:saveAll() end,
+        function() ctx.battery:save() end,
+    },
+})
+
 function love.update()
     local t, wall = now(), os.time()
     local woke = ctx.power:frame(t, wall)
