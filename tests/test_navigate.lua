@@ -32,7 +32,7 @@ local function reader_of(s) return s.reader end
 local function navigate(book, tab)
     local cfg = {}
     for k, v in pairs(store.DEFAULT_CONFIG) do cfg[k] = v end
-    local reader = { book = book, session = session.new(book, cfg, 1), marks = {}, item = { path = "x.epub" } }
+    local reader = { book = book, session = session.new(book, cfg, 1), marks = {}, vocab = {}, item = { path = "x.epub" } }
     local pushed, popped = {}, { n = 0 }
     local Navigate = require("navigate_screen")
     Navigate.lastTab = nil -- cada teste começa como um app recém-aberto
@@ -60,7 +60,7 @@ return {
     ["navegar: livro sem capítulos, marcas nem imagens abre e troca de aba"] = function()
         local s = navigate(sentences())
         T.eq(s.tab, "capitulos")
-        for _ = 1, 4 do
+        for _ = 1, #require("navigate_screen").TABS do
             for _, b in ipairs({ "up", "down", "left", "right", "a", "x" }) do s:button(b) end
             s:button("r1")
         end
@@ -82,6 +82,25 @@ return {
         local s, reader, _, popped = navigate(b:build({ title = "T" }))
         s:button("down"); s:button("a")
         T.eq(reader.session:index(), 4); T.eq(popped.n, 1)
+    end,
+    ["navegar: aba Palavras abre a consulta com A e apaga com X"] = function()
+        local book = sentences()
+        local s, reader, pushed = navigate(book, "palavras")
+        T.eq(s.tab, "palavras"); T.eq(#s:rows(), 0)
+        local saved = 0
+        reader.saveVocab = function() saved = saved + 1 end
+        local vocab = require("vocab")
+        vocab.add(reader.vocab, { head = "correr", word = "correram", lang = "pt", index = 3, time = 100 })
+        vocab.add(reader.vocab, { head = "run", word = "ran", lang = "en", index = 5, time = 200 })
+        s:enter()
+        T.eq(#s:rows(), 2)
+        s:button("a")
+        local o = pushed[1].opts
+        T.eq(o.word, "run"); T.eq(o.lang, "en"); T.eq(o.tab, "en"); T.eq(o.onFound, nil)
+        s:button("down"); s:button("x")
+        T.eq(#reader.vocab, 1); T.eq(reader.vocab[1].head, "run"); T.eq(saved, 1); T.eq(s.toast.text, "Palavra apagada")
+        local labels = table.concat(require("navigate_screen").LABELS, ",")
+        T.eq(labels, "Capítulos,Marcas,Palavras,Imagens,Ir para")
     end,
     ["navegar: X apaga a marca escolhida"] = function()
         local book = sentences()

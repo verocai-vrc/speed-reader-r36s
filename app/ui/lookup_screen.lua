@@ -47,7 +47,10 @@ function M:showTab()
             if #res.entries == 0 then
                 self.message = "Nenhuma definição para «" .. (dictionary.normalize(self.opts.word) or self.opts.word) .. "»"
                 self.similar = d:neighbors(self.opts.word, M.SIMILAR)
-            elseif self.opts.onFound then
+            elseif self.opts.onFound and not (self.reported and self.reported[name]) then
+                -- conta a palavra uma vez por idioma enquanto o painel está aberto
+                self.reported = self.reported or {}
+                self.reported[name] = true
                 self.opts.onFound(res, name)
             end
         end

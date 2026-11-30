@@ -189,8 +189,10 @@ function M:button(name)
     elseif name == "r3" then
         -- consulta a palavra do cursor; as notas do parágrafo ficam na aba Nota, aberta se o cursor está na chamada
         local notes = self.book:notesIn(self.first, self.last)
+        local i = self.cursor
         local opts = { word = self:cursorWord(), notes = #notes > 0 and notes or nil, lang = self.reader:dictLanguage(),
-            onLang = function(lang) self.reader:setDictLanguage(lang) end }
+            onLang = function(lang) self.reader:setDictLanguage(lang) end,
+            onFound = function(res, lang) self.reader:addWord(res, lang, self.book.words[i], i) end }
         for k, n in ipairs(notes) do
             if n.at == self.cursor then opts.tab, opts.noteStart = "nota", k break end
         end

@@ -1,17 +1,18 @@
--- Menu Navegar (Y): abas Capítulos · Marcas · Imagens · Ir para. L1/R1 trocam de aba, ↑/↓ escolhem, ←/→ pulam
--- uma tela, A vai, B volta. Na aba Marcas, X apaga; no Ir para, ↑/↓ mudam o dígito, ←/→ movem o cursor e X alterna
--- entre página e porcentagem.
+-- Menu Navegar (Y): abas Capítulos · Marcas · Palavras · Imagens · Ir para. L1/R1 trocam de aba, ↑/↓ escolhem,
+-- ←/→ pulam uma tela, A vai, B volta. Nas abas Marcas e Palavras, X apaga (A em Palavras reabre a consulta); no Ir
+-- para, ↑/↓ mudam o dígito, ←/→ movem o cursor e X alterna entre página e porcentagem.
 local draw = require("draw")
 local jump = require("jump")
 local paging = require("paging")
 
 local M = {}
 M.__index = M
-M.TABS = { "capitulos", "marcas", "imagens", "ir" }
-M.LABELS = { "Capítulos", "Marcas", "Imagens", "Ir para" }
+M.TABS = { "capitulos", "marcas", "palavras", "imagens", "ir" }
+M.LABELS = { "Capítulos", "Marcas", "Palavras", "Imagens", "Ir para" }
 M.EMPTY = {
     capitulos = "Este livro não tem capítulos marcados.",
     marcas = "Nenhuma marca. Select marca a frase atual.",
+    palavras = "Nenhuma palavra consultada. R3 consulta a palavra na tela.",
     imagens = "Este livro não tem imagens nem tabelas.",
 }
 M.ROW_H, M.Y0 = 44, 58
@@ -35,6 +36,7 @@ end
 function M:rows()
     if self.tab == "capitulos" then return self.book.chapters end
     if self.tab == "marcas" then return self.reader.marks or {} end
+    if self.tab == "palavras" then return self.reader.vocab or {} end
     if self.tab == "imagens" then return self.book.images end
     return {}
 end
@@ -130,6 +132,9 @@ end
 function M:act(item)
     if self.tab == "capitulos" then self:go(item.first)
     elseif self.tab == "marcas" then self:go(item.index)
+    elseif self.tab == "palavras" then
+        -- reabre a consulta no idioma da palavra, sem contar de novo
+        self.app:push(require("lookup_screen").new({ word = item.head, lang = item.lang, tab = item.lang }))
     elseif self.tab == "imagens" then
         self.app:push(require("image_screen").new({ images = self.book.images, total = #self.book.images,
             start = self.selected, gallery = true, bookPath = self.reader.item.path,
@@ -147,6 +152,16 @@ function M:deleteMark()
     self:showToast("Marca apagada")
 end
 
+function M:deleteWord()
+    local list = self.reader.vocab
+    if not list[self.selected] then return end
+    require("vocab").remove(list, self.selected)
+    if self.reader.saveVocab then self.reader:saveVocab() end
+    self.selected = math.max(1, math.min(self.selected, #list))
+    self.top = draw.scrollTop(self.selected, self.top, self.visible, #list)
+    self:showToast("Palavra apagada")
+end
+
 function M:button(name)
     if name == "l1" or name == "r1" then
         local k = (tabIndex(self.tab) + (name == "r1" and 1 or -1) - 1) % #M.TABS + 1
@@ -161,6 +176,7 @@ function M:button(name)
         local item = self:rows()[self.selected]
         if item then self:act(item) end
     elseif name == "x" and self.tab == "marcas" then self:deleteMark()
+    elseif name == "x" and self.tab == "palavras" then self:deleteWord()
     end
 end
 
@@ -214,6 +230,15 @@ function M:drawRows(t)
         render = function(m, x, y, w, h)
             local rw = right(M.place(book, m.index) .. " · " .. os.date("%d/%m", m.created or 0), x, y, w, h)
             draw.text(f, m.text or "", x + 4, y + (h - f:getHeight()) / 2, w - rw - 20, "left", t.foreground)
+        end
+    elseif self.tab == "palavras" then
+        render = function(item, x, y, w, h)
+            local rw = right(M.place(book, item.index or 1) .. " · " .. os.date("%d/%m", item.time or 0), x, y, w, h)
+            local text = item.head
+            if item.word and require("dictionary").normalize(item.word) ~= item.head then
+                text = text .. " (" .. item.word .. ")"
+            end
+            draw.text(f, text, x + 4, y + (h - f:getHeight()) / 2, w - rw - 20, "left", t.foreground)
         end
     else
         render = function(im, x, y, w, h)
@@ -274,8 +299,8 @@ function M:draw()
         hints = {}
     else
         self:drawRows(t)
-        hints = { { "A", self.tab == "imagens" and "ver" or "ir" } }
-        if self.tab == "marcas" then hints[#hints + 1] = { "X", "apagar" } end
+        hints = { { "A", (self.tab == "imagens" and "ver") or (self.tab == "palavras" and "consultar") or "ir" } }
+        if self.tab == "marcas" or self.tab == "palavras" then hints[#hints + 1] = { "X", "apagar" } end
     end
     hints[#hints + 1] = { "L1/R1", "aba" }
     hints[#hints + 1] = { "B", "voltar" }

@@ -8,6 +8,7 @@ local session = require("session")
 local stats = require("stats")
 local storelib = require("store")
 local utf8util = require("utf8util")
+local vocab = require("vocab")
 
 local M = {}
 M.__index = M
@@ -44,6 +45,7 @@ function M:enter()
     if cfg.resumeContext then index = self.book:sentenceStart(index) end -- retoma do começo da frase
     self.session = session.new(self.book, cfg, index)
     self.marks = bookmarks.load(store.dir, self.item.key)
+    self.vocab = vocab.load(store.dir, self.item.key)
     self.sessionMs, self.sessionWords, self.timerMs = 0, 0, 0
     self.startChapter = self.book:chapterOf(index)
     cfg.lastBook = self.item.rel
@@ -56,6 +58,23 @@ function M.pagesLabel(book)
     local last = book.pages[#book.pages]
     if not last then return nil end
     return (last.kind == "virtual" and "~" or "") .. last.label
+end
+
+-- Palavra achada no painel Consultar: entra (ou sobe) na lista de palavras do livro.
+function M:addWord(res, lang, word, index)
+    local e = res.entries[1]
+    if not e then return end
+    vocab.add(self.vocab, { head = e.head, word = word, lang = lang, index = index, time = os.time(),
+        sense = vocab.firstSense(e.text) })
+    self:saveVocab()
+end
+
+function M:saveVocab()
+    local book = self.book
+    vocab.save(self.ctx.store.dir, self.item.key, self.vocab, {
+        title = book.title ~= "" and book.title or self.item.title, author = book.author or "",
+        label = function(i) return require("navigate_screen").place(book, i) end,
+    })
 end
 
 -- Idioma do dicionário do livro: o gravado no progresso ou, na primeira consulta, o do texto.
@@ -295,7 +314,8 @@ function M:button(name, rep, now)
         local notes = M.notesNear(self.book, i)
         self.app:push(require("lookup_screen").new({ word = self.book.words[i] or "",
             notes = #notes > 0 and notes or nil, noteStart = #notes, -- a nota mais recente primeiro
-            lang = self:dictLanguage(), onLang = function(lang) self:setDictLanguage(lang) end }))
+            lang = self:dictLanguage(), onLang = function(lang) self:setDictLanguage(lang) end,
+            onFound = function(res, lang) self:addWord(res, lang, self.book.words[i], i) end }))
     elseif name == "l3" and not rep then s:replaySlow(now)
     elseif name == "select+up" or name == "select+down" then
         local b = self.ctx.brightness

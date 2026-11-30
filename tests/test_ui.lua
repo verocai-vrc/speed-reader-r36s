@@ -454,6 +454,17 @@ return {
         s.app, s.ctx = { pop = function() end }, r.ctx
         s:enter(); T.eq(s.tabs[s.tab], "nota"); T.eq(s.k, 2); T.eq(#s.tabs, 3)
     end,
+    ["leitura: palavra achada no dicionário entra na lista do livro"] = function()
+        local book = sentences()
+        local r, pushed = readerFor(book)
+        r.ctx.store.dir = nil
+        r.session:seek(3)
+        r:button("r3", false, 10)
+        local res = { key = "três", entries = { { head = "três", text = "# Numeral\n1. o número 3" } } }
+        pushed[1].opts.onFound(res, "pt")
+        T.eq(#r.vocab, 1); T.eq(r.vocab[1].head, "três"); T.eq(r.vocab[1].word, book.words[3])
+        T.eq(r.vocab[1].index, 3); T.eq(r.vocab[1].sense, "o número 3"); T.eq(r.vocab[1].lang, "pt")
+    end,
     ["leitura: idioma do dicionário vem do texto e fica gravado"] = function()
         local b = bookbuilder.new()
         b:paragraph("The man and the dog went to the river, and it was cold. He was tired of the road.")
@@ -469,12 +480,14 @@ return {
         T.eq(pushed2[1].opts.lang, "pt")
     end,
     ["consulta: L1/R1 trocam de aba e gravam o idioma"] = function()
-        local langs = {}
-        local s = lookupFor({ word = "foi", lang = "pt", onLang = function(l) langs[#langs + 1] = l end })
+        local langs, found = {}, 0
+        local s = lookupFor({ word = "foi", lang = "pt", onLang = function(l) langs[#langs + 1] = l end,
+            onFound = function() found = found + 1 end })
         T.eq(s.tabs[s.tab], "pt")
         s:button("r1"); T.eq(s.tabs[s.tab], "en"); T.eq(langs[1], "en")
         s:button("r1"); T.eq(s.tabs[s.tab], "en") -- sem aba de nota: para no inglês
         s:button("l1"); T.eq(s.tabs[s.tab], "pt"); T.eq(langs[2], "pt")
+        T.eq(found, 1) -- voltar à aba não conta a palavra de novo
     end,
     ["consulta: ←/→ trocam de verbete e B fecha"] = function()
         local found = {}
