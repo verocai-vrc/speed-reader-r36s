@@ -11,6 +11,7 @@ M.PREVIEW_WORD = "inexplicável"
 M.PREVIEW_SENTENCE = "Ele parou, olhou — e disse: inacreditável! Depois, com calma, seguiu em frente."
 M.PREVIEW_RESTART_MS = 600
 M.ROW_H, M.Y0 = 30, 160
+M.TOAST_MS = 2500
 
 local function cycle(list, value, dir)
     local idx = 1
@@ -69,6 +70,17 @@ local sleepRow = {
     change = function(cfg, dir) cfg.sleepAfter = cycle(SLEEP, cfg.sleepAfter, dir) end,
 }
 
+-- "Ao ligar o console": grava o gancho no script do ES; se falhar, o ajuste volta ao que era. O aviso diz o resultado.
+local bootRow = choiceRow("Ao ligar o console", "bootMode",
+    { { "es", "EmulationStation" }, { "livro", "Leitor: último livro" }, { "biblioteca", "Leitor: biblioteca" } })
+bootRow.after = function(screen, cfg, before)
+    local hook = screen.ctx.boothook
+    if not hook then return end
+    local ok, msg = hook.apply(cfg.bootMode)
+    if not ok then cfg.bootMode = before end
+    screen:showToast(msg)
+end
+
 -- Só aparece se o console tem o despertador do RTC.
 local function hasRtc(ctx) return ctx and ctx.power and ctx.power:hasRtc() or false end
 
@@ -124,6 +136,7 @@ M.TABS = {
     } },
     { name = "Sistema", rows = {
         { label = "Botões", action = "botoes" },
+        bootRow,
         sleepRow,
         (function()
             local r = choiceRow("Desligar se dormir mais de", "poweroffAfterH",
@@ -181,15 +194,26 @@ function M:button(name)
     elseif name == "up" then self:move(-1)
     elseif name == "down" then self:move(1)
     elseif (name == "left" or name == "right") and row.change then
-        row.change(self.ctx.cfg, name == "left" and -1 or 1)
+        self:changeRow(row, name == "left" and -1 or 1)
     elseif name == "a" and row.change and not row.action then
-        row.change(self.ctx.cfg, 1)
+        self:changeRow(row, 1)
     elseif name == "a" and row.action == "remover" then
         self:confirmRemove()
     elseif name == "a" and row.action == "botoes" then
         self.app:push(require("controls_screen").new())
     elseif name == "b" then self.app:pop()
     end
+end
+
+function M:changeRow(row, dir)
+    local cfg = self.ctx.cfg
+    local before = cfg[row.key]
+    row.change(cfg, dir)
+    if row.after then row.after(self, cfg, before) end
+end
+
+function M:showToast(text)
+    self.toast = { text = text, untilT = self.ctx.now() + M.TOAST_MS }
 end
 
 -- A prévia da aba Ritmo está sempre lendo.
@@ -285,6 +309,7 @@ function M:draw()
     else
         draw.hints({ { "lr", "mudar" }, { "ud", "escolher" }, { "L1/R1", "aba" }, { "B", "voltar e gravar" } }, t)
     end
+    if self.toast and self.ctx.now() < self.toast.untilT then draw.toast(self.toast.text, t) end
 end
 
 return M

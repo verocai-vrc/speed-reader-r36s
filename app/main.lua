@@ -12,6 +12,7 @@ local input = require("input")
 local App = require("app")
 local fsutil = require("fsutil")
 local power = require("power")
+local boothook = require("boothook")
 
 local ctx, app, inp
 local actions, nextActionAt, framesAfterActions
@@ -72,6 +73,12 @@ function love.load(arg)
     local onDevice = fsutil.exists("/home/ark/.config") and os.getenv("LEITOR_SEM_ENERGIA") ~= "1"
     ctx.power = power.new({ run = run, cfg = cfg, enabled = onDevice,
         rtc = os.getenv("LEITOR_RTC") or (onDevice and power.RTC) or false })
+    -- ligar o console direto no leitor (gancho no script do EmulationStation)
+    local hookOpts = { abrir = p.app .. "/abrir.sh", run = run, tmp = p.tmp }
+    ctx.boothook = {
+        apply = function(mode) return boothook.apply(mode, hookOpts) end,
+        status = function() return boothook.status(hookOpts) end,
+    }
     -- dicionários abertos na primeira consulta de cada idioma
     local dicts = {}
     ctx.dictionaries = { get = function(lang)
@@ -85,13 +92,19 @@ function love.load(arg)
 
     local bookArg
     for _, a in ipairs(arg or {}) do
-        if a ~= "" and not a:match("^%-") then bookArg = a end
+        if a == "--boot" then ctx.boot = true
+        elseif a ~= "" and not a:match("^%-") then bookArg = a end
     end
     if bookArg then
         ctx.direct = true
         app:push(require("loading_screen").new(require("library").itemFor(bookArg, p.books, st)))
     else
         app:push(require("library_screen").new())
+        -- aberto pelo boot no "último livro": o livro por cima da biblioteca (B volta à biblioteca)
+        local last = cfg.lastBook and (p.books .. "/" .. cfg.lastBook)
+        if ctx.boot and cfg.bootMode == "livro" and last and fsutil.exists(last) then
+            app:push(require("loading_screen").new(require("library").itemFor(last, p.books, st)))
+        end
         if os.getenv("LEITOR_SEM_REGISTRO") ~= "1" then
             local ok, res = pcall(require("registro").ensure, p, run)
             if ok and #res.msgs > 0 then
@@ -100,6 +113,12 @@ function love.load(arg)
                 log("registro: " .. tostring(res))
             end
         end
+    end
+
+    -- uma atualização do ArkOS apagou o gancho: reinstala e avisa
+    if cfg.bootMode ~= "es" and ctx.boothook.status() == "desligado" then
+        local ok = ctx.boothook.apply(cfg.bootMode)
+        if ok then app:push(require("message_screen").new("O leitor voltou a abrir ao ligar.")) end
     end
 
     actions = parseActions(os.getenv("LEITOR_ACOES"))

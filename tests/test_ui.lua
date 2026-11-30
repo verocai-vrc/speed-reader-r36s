@@ -182,6 +182,28 @@ return {
         sleep.change(cfg, 1); T.eq(cfg.sleepAfter, "5"); T.eq(sleep.value(cfg, s.ctx), "5 min")
         sleep.change(cfg, -1); sleep.change(cfg, -1); T.eq(sleep.value(cfg, s.ctx), "Nunca")
     end,
+    ["ajustes: Ao ligar o console chama o gancho"] = function()
+        local Settings = require("settings_screen")
+        local cfg = {}
+        for k, v in pairs(store.DEFAULT_CONFIG) do cfg[k] = v end
+        T.eq(cfg.bootMode, "es")
+        local calls, answer = {}, { true, "Ao ligar, o leitor abre no último livro" }
+        local s = Settings.new()
+        s.ctx = { cfg = cfg, now = function() return 0 end, store = { saveConfig = function() end },
+            boothook = { apply = function(m) calls[#calls + 1] = m; return answer[1], answer[2] end } }
+        s.app = {}
+        s:enter(); s:button("l1")
+        while s:rows()[s.selected].label ~= "Ao ligar o console" do s:button("down") end
+        local r = s:rows()[s.selected]
+        T.eq(r.value(cfg, s.ctx), "EmulationStation")
+        s:button("right")
+        T.eq(calls[1], "livro"); T.eq(cfg.bootMode, "livro"); T.eq(r.value(cfg, s.ctx), "Leitor: último livro")
+        T.eq(s.toast.text, "Ao ligar, o leitor abre no último livro")
+        -- o gancho falhou: o ajuste volta ao que era e o aviso diz por quê
+        answer = { false, "Nada foi alterado." }
+        s:button("right")
+        T.eq(calls[2], "biblioteca"); T.eq(cfg.bootMode, "livro"); T.eq(s.toast.text, "Nada foi alterado.")
+    end,
     ["app: acordar e gravar tudo chegam a todas as telas"] = function()
         local App = require("app")
         local saved, woke = {}, {}
