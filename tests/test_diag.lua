@@ -79,6 +79,10 @@ return {
         text = table.concat(diag.lines(ctx2, { now = now, rtc = "/nao/existe" }), "\n")
         T.ok(text:find("\nRTC: não encontrado\n", 1, true), text)
         T.ok(text:find(", ativa\n", 1, true), text)
+        -- carregando: a estimativa não vale
+        local ctx3, d3 = fakeConsole(fakeRun())
+        write(d3 .. "/ps/battery/status", "Charging\n")
+        T.eq(diag.lines(ctx3, { now = now })[2], "Estimativa: carregando")
     end,
     ["diagnóstico: teste do despertador arma +60 s"] = function()
         local run, log = fakeRun()

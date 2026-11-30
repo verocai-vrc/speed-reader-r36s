@@ -26,10 +26,10 @@ local function batteryLines(b)
     local out = { "Bateria: " .. (#parts > 0 and table.concat(parts, " · ") or "sem leitura") }
     local est = b:estimateText()
     local rate = (b.drops or 0) >= 3 and b.rate
-    if est then
+    if b:charging() or b:full() then
+        out[#out + 1] = "Estimativa: carregando" .. (rate and (" · " .. decimal(rate, 1) .. "%/h lendo") or "")
+    elseif est then
         out[#out + 1] = "Estimativa: " .. est .. (rate and (" · " .. decimal(rate, 1) .. "%/h") or "")
-    elseif rate then
-        out[#out + 1] = "Estimativa: carregando · " .. decimal(rate, 1) .. "%/h lendo"
     else
         out[#out + 1] = "Estimativa: ainda medindo"
     end
