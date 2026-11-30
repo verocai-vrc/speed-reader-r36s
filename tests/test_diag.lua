@@ -96,8 +96,7 @@ return {
         T.ok(s:canTest())
         s:button("a")
         local q = fsutil.shellQuote(d .. "/rtc0/wakealarm")
-        T.eq(log[#log - 1], "echo 0 | sudo -n tee " .. q)
-        T.eq(log[#log], "echo 1060 | sudo -n tee " .. q)
+        T.eq(log[#log], "sudo -n sh -c " .. fsutil.shellQuote("echo 0 > " .. q .. " && echo +60 > " .. q))
         T.ok(s:busy(0)) -- o aviso fica na tela antes de dormir
         s:update(Diag.SLEEP_DELAY_MS - 1); T.eq(saved, 0)
         s:update(Diag.SLEEP_DELAY_MS)

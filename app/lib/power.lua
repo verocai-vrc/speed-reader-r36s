@@ -95,21 +95,28 @@ local function tee(self, value)
     return self.run("echo " .. value .. " | sudo -n tee " .. fsutil.shellQuote(self.rtc .. "/wakealarm"))
 end
 
--- Programa o despertador para agora + N horas (zera antes: o RTC não aceita trocar um alarme armado).
-function P:armAlarm(wallS)
+-- Arma o despertador para daqui a `seconds`, contados no relógio do próprio RTC ("+N": funciona mesmo se o RTC e o
+-- sistema discordam, ou se o RTC guarda a hora local). Zera antes (o RTC não aceita trocar um alarme armado), num
+-- sudo só; `background` não espera o comando (lendo, um sudo no meio do quadro atrasaria a palavra).
+local function arm(self, seconds, background)
+    local q = fsutil.shellQuote(self.rtc .. "/wakealarm")
+    local cmd = "sudo -n sh -c " .. fsutil.shellQuote("echo 0 > " .. q .. " && echo +" .. seconds .. " > " .. q)
+    self.armed = true
+    return self.run(background and (cmd .. " >/dev/null 2>&1 &") or cmd)
+end
+
+-- Programa o despertador para daqui a N horas.
+function P:armAlarm(wallS, background)
     local h = self:poweroffHours()
     if not h then return false end
-    tee(self, 0)
-    self.armed = true
-    return tee(self, math.floor(wallS) + h * 3600)
+    return arm(self, h * 3600, background)
 end
 
 -- Teste do Diagnóstico: despertador para daqui a `seconds`; o descanso não o regrava durante um minuto.
 function P:armIn(wallS, seconds, nowMs)
     if not self.enabled or not self:hasRtc() then return false end
-    tee(self, 0)
-    self.armed, self.alarmAt = true, nowMs
-    return tee(self, math.floor(wallS) + seconds)
+    self.alarmAt = nowMs
+    return arm(self, math.floor(seconds))
 end
 
 function P:clearAlarm()
@@ -128,7 +135,7 @@ function P:tick(nowMs, wallS, state)
     end
     if self:poweroffHours() and (not self.alarmAt or nowMs - self.alarmAt >= M.ALARM_EVERY_MS) then
         self.alarmAt = nowMs
-        self:armAlarm(wallS)
+        self:armAlarm(wallS, state.reading)
     end
     if state.reading or not self.lastActivity then self.lastActivity = nowMs end
     if self.wantUndim then

@@ -30,6 +30,14 @@ end
 
 local NO_FILE, NO_RTC = "/nao/existe/.TIMEOUT", "/nao/existe/rtc0"
 
+-- O comando que arma o despertador: zera e grava "+segundos" (relativo ao relógio do próprio RTC) num sudo só;
+-- lendo, roda em segundo plano para não travar o quadro.
+local function armed(rtc, seconds, background)
+    local q = fsutil.shellQuote(rtc .. "/wakealarm")
+    local cmd = "sudo -n sh -c " .. fsutil.shellQuote("echo 0 > " .. q .. " && echo +" .. seconds .. " > " .. q)
+    return background and (cmd .. " >/dev/null 2>&1 &") or cmd
+end
+
 local function new(cfg, run, opts)
     opts = opts or {}
     return power.new({ run = run or fakeRun(), cfg = cfg, timeoutFile = opts.timeoutFile or NO_FILE,
@@ -132,11 +140,10 @@ return {
         T.ok(p:hasRtc())
         local q = fsutil.shellQuote(rtc .. "/wakealarm")
         T.eq(p:tick(0, 1000, {}), nil)
-        T.eq(log[1], "echo 0 | sudo -n tee " .. q)
-        T.eq(log[2], "echo " .. (1000 + 12 * 3600) .. " | sudo -n tee " .. q)
-        T.eq(p:tick(30000, 1030, {}), nil); T.eq(#log, 2)
-        T.eq(p:tick(60000, 1060, { reading = true }), nil); T.eq(#log, 4)
-        T.eq(log[4], "echo " .. (1060 + 12 * 3600) .. " | sudo -n tee " .. q)
+        T.eq(#log, 1); T.eq(log[1], armed(rtc, 12 * 3600))
+        T.eq(p:tick(30000, 1030, {}), nil); T.eq(#log, 1)
+        T.eq(p:tick(60000, 1060, { reading = true }), nil); T.eq(#log, 2)
+        T.eq(log[2], armed(rtc, 12 * 3600, true))
         -- o despertador acordou o console: grava e desliga
         p:frame(60000, 1060)
         local w = p:frame(60016, 1060 + 12 * 3600 - 60)
@@ -150,7 +157,7 @@ return {
         T.ok(p:frame(10016, 1010 + 3600))
         local before = #log
         T.eq(p:tick(10032, 1010 + 3600, {}), nil)
-        T.eq(#log, before + 2)
+        T.eq(#log, before + 1); T.eq(log[#log], armed(rtc, 12 * 3600))
         -- acordado à mão muito depois da hora (o despertador não funcionou): não desliga
         p = new({ sleepAfter = "nunca", poweroffAfterH = 12 }, run, { rtc = rtc })
         p:frame(0, 1000)
