@@ -15,12 +15,9 @@ M.__index = M
 M.MAX_WORD_WIDTH = draw.W - 2 * draw.MARGIN -- 600 px
 M.MIN_FONT = 16
 M.WORD_CENTER_Y = 228
-M.BATTERY_FILE = "/sys/class/power_supply/battery/capacity"
-M.BATTERY_STATUS_FILE = "/sys/class/power_supply/battery/status"
 M.BATTERY_WARNING_MS = 4000
 M.LEVEL_MS = 1500
 M.SUMMARY_MIN_MS = 60000 -- resumo da sessão só depois de 1 min lendo
-M.BATTERY_EVERY_MS = 30000
 M.WPM_FEEDBACK_MS = 1500
 M.PAGE_NOTICE_MS = 1500
 M.TOAST_MS = 1500
@@ -50,7 +47,6 @@ function M:enter()
     self.startChapter = self.book:chapterOf(index)
     cfg.lastBook = self.item.rel
     store:saveConfig(cfg)
-    self.batteryAt = -math.huge
     self:save(self.ctx.now())
 end
 
@@ -163,7 +159,7 @@ function M:update(now)
         if self.ctx.stats then self.ctx.stats:finish(self.item.key, title, os.time()); self.ctx.stats:save() end
         self:save(now)
     end
-    self:battery(now)
+    self:batteryCheck(now)
     local at = s:takeImageStop()
     if at then
         -- a leitura parou antes das imagens: grava a palavra anterior e mostra as imagens
@@ -356,43 +352,14 @@ function M.layoutWord(font, word, anchorX)
     return pre, fch, post, math.floor(x + 0.5)
 end
 
--- Aviso de bateria fraca a mostrar agora, ou nil: 10% e 5% uma vez cada enquanto descarrega (de novo depois de
--- carregar). `state` guarda os avisos já dados.
-function M.batteryWarning(pct, status, state)
-    if status == "Charging" or status == "Full" then state.w10, state.w5 = false, false end
-    if not pct or status ~= "Discharging" then return nil end
-    if pct <= 5 and not state.w5 then
-        state.w5, state.w10 = true, true
-        return "Bateria em 5% — o progresso está salvo"
+-- Com bateria fraca grava o progresso e avisa por 4 s (a bateria relê a cada 10 s).
+function M:batteryCheck(now)
+    local b = self.ctx.battery
+    local warning = b and b:update(now, os.time())
+    if warning then
+        self:save(now)
+        self.toast = { text = warning, untilT = now + M.BATTERY_WARNING_MS }
     end
-    if pct <= 10 and not state.w10 then
-        state.w10 = true
-        return "Bateria em 10%"
-    end
-    return nil
-end
-
-local function readLine(path)
-    local f = io.open(path, "r")
-    if not f then return nil end
-    local line = f:read("*l")
-    f:close()
-    return line
-end
-
--- Bateria lida a cada 30 s; com bateria fraca grava o progresso e avisa por 4 s.
-function M:battery(now)
-    if now - self.batteryAt >= M.BATTERY_EVERY_MS then
-        self.batteryAt = now
-        self.batteryPct = tonumber(readLine(M.BATTERY_FILE) or "")
-        self.batteryState = self.batteryState or {}
-        local warning = M.batteryWarning(self.batteryPct, readLine(M.BATTERY_STATUS_FILE), self.batteryState)
-        if warning then
-            self:save(now)
-            self.toast = { text = warning, untilT = now + M.BATTERY_WARNING_MS }
-        end
-    end
-    return self.batteryPct
 end
 
 -- B volta à biblioteca; aberto direto pelo ES, B sai do app.
@@ -426,10 +393,17 @@ function M:drawTop(t, now, playing)
         local clock = os.date("%H:%M")
         right = right - f:getWidth(clock)
         draw.print(f, clock, right, 14, t.subtle)
-        local pct = self:battery(now)
+        local b = self.ctx.battery
+        local pct = b and b:pct()
         if pct then
             right = right - 12 - 34
-            draw.battery(right, 16, pct, t)
+            draw.battery(right, 16, pct, t, b:charging() and "charging" or (b:full() and "full" or nil))
+            if not playing then
+                local est = b:estimateText()
+                local label = math.floor(pct) .. "%" .. (est and (" · " .. est) or "")
+                right = right - 8 - f:getWidth(label)
+                draw.print(f, label, right, 14, t.subtle)
+            end
         end
     end
     if M.visible(cfg.showChapter, playing) then

@@ -192,17 +192,52 @@ return {
         r:release("select", 900)
         T.ok(not r.showControls)
     end,
-    ["leitura: avisos de bateria fraca uma vez cada"] = function()
-        local Reader = require("reader_screen")
-        local st = {}
-        T.eq(Reader.batteryWarning(50, "Discharging", st), nil)
-        T.eq(Reader.batteryWarning(10, "Discharging", st), "Bateria em 10%")
-        T.eq(Reader.batteryWarning(9, "Discharging", st), nil)
-        T.eq(Reader.batteryWarning(5, "Discharging", st), "Bateria em 5% — o progresso está salvo")
-        T.eq(Reader.batteryWarning(4, "Discharging", st), nil)
-        T.eq(Reader.batteryWarning(4, "Charging", st), nil)
-        T.eq(Reader.batteryWarning(9, "Discharging", st), "Bateria em 10%")
-        T.eq(Reader.batteryWarning(9, nil, {}), nil)
+    ["leitura: pausado mostra a porcentagem; lendo, só o ícone"] = function()
+        local draw = require("draw")
+        local r = readerFor(sentences(), nil, { showStatus = "sempre" })
+        local bat = { value = 62, est = "~5 h", state = nil }
+        r.ctx.battery = {
+            pct = function() return bat.value end, estimateText = function() return bat.est end,
+            charging = function() return bat.state == "charging" end, full = function() return bat.state == "full" end,
+        }
+        local printed, icons = {}, {}
+        local origPrint, origBattery = draw.print, draw.battery
+        draw.print = function(_, text) printed[#printed + 1] = text return 0 end
+        draw.battery = function(_, _, pct, _, state) icons[#icons + 1] = { pct = pct, state = state } end
+        local g = love.graphics
+        local mt = getmetatable(g)
+        setmetatable(g, { __index = function() return function() end end })
+        local t = require("theme").get("grafite")
+        local ok, err = pcall(function()
+            r:drawTop(t, 0, false)
+            local paused = table.concat(printed, "|")
+            T.ok(paused:find("62% · ~5 h", 1, true), paused)
+            printed = {}
+            r:drawTop(t, 0, true)
+            T.ok(not table.concat(printed, "|"):find("%", 1, true), table.concat(printed, "|"))
+            T.eq(#icons, 2); T.eq(icons[2].pct, 62); T.eq(icons[2].state, nil)
+            bat.est, bat.state = nil, "charging"
+            printed = {}
+            r:drawTop(t, 0, false)
+            T.ok(table.concat(printed, "|"):find("|62%|", 1, true) or table.concat(printed, "|"):find("^62%|"),
+                table.concat(printed, "|"))
+            T.eq(icons[3].state, "charging")
+            bat.state = "full"
+            r:drawTop(t, 0, false)
+            T.eq(icons[4].state, "full")
+        end)
+        draw.print, draw.battery = origPrint, origBattery
+        setmetatable(g, mt)
+        T.ok(ok, err)
+    end,
+    ["leitura: aviso de bateria fraca grava o progresso e aparece por 4 s"] = function()
+        local r, _, saved = readerFor(sentences())
+        local warnings = { "Bateria em 10%" }
+        r.ctx.battery = { update = function() return table.remove(warnings, 1) end }
+        local before = #saved
+        r:update(1000)
+        T.eq(r.toast.text, "Bateria em 10%"); T.eq(r.toast.untilT, 1000 + 4000)
+        T.ok(#saved > before, "não gravou o progresso")
     end,
     ["leitura: progresso grava autor, tempo restante, fim e números do livro"] = function()
         local r, _, saved = readerFor(sentences())

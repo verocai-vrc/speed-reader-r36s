@@ -91,14 +91,25 @@ function M.triangle(x, y, size, dir, color)
     love.graphics.polygon("fill", pts)
 end
 
-function M.battery(x, y, pct, theme)
+-- Ícone da bateria; `state` "charging" desenha um raio por cima da carga, "full" desenha cheio.
+function M.battery(x, y, pct, theme, state)
     M.color(theme.subtle)
     love.graphics.setLineWidth(2)
     love.graphics.rectangle("line", x, y, 30, 15, 2, 2)
     love.graphics.rectangle("fill", x + 30, y + 4, 3, 7)
-    local fill = math.max(0, math.min(1, pct / 100))
-    M.color(pct <= 15 and theme.accent or theme.subtle)
+    local fill = state == "full" and 1 or math.max(0, math.min(1, pct / 100))
+    M.color((pct <= 15 and state == nil) and theme.accent or theme.subtle)
     love.graphics.rectangle("fill", x + 3, y + 3, 24 * fill, 9)
+    if state == "charging" then
+        -- raio dentro do contorno, com borda na cor do fundo para aparecer sobre a carga e sobre o vazio
+        local bolt = { x + 17.5, y + 2.5, x + 10, y + 8, x + 14.5, y + 8, x + 12.5, y + 12.5, x + 20, y + 7,
+            x + 15.5, y + 7 }
+        M.color(theme.background)
+        love.graphics.setLineWidth(2)
+        love.graphics.polygon("line", bolt)
+        M.color(theme.accent)
+        for _, tri in ipairs(love.math.triangulate(bolt)) do love.graphics.polygon("fill", tri) end
+    end
 end
 
 function M.progressBar(x, y, w, h, frac, theme)
