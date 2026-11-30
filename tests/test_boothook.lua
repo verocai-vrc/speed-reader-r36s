@@ -144,4 +144,29 @@ return {
         o2.writable = function() return false end
         T.eq((boothook.apply("livro", o2)), false); T.eq(fsutil.exists(o2.conf), false)
     end,
+    ["gancho: ao abrir o leitor, confere e avisa"] = function()
+        -- EmulationStation escolhido: nada a conferir
+        local o = setup()
+        T.eq(boothook.recheck("es", o), "es"); T.eq(fsutil.readAll(o.script), ORIGINAL)
+        -- ligado e em ordem: nada a dizer
+        T.eq((boothook.apply("livro", o)), true)
+        local m, msg = boothook.recheck("livro", o)
+        T.eq(m, "livro"); T.eq(msg, nil)
+        -- uma atualização do ArkOS trocou o script, ainda com o ponto: reinstala e avisa
+        assert(fsutil.writeAtomic(o.script, ORIGINAL))
+        m, msg = boothook.recheck("livro", o)
+        T.eq(m, "livro"); T.eq(msg, "O leitor voltou a abrir ao ligar."); T.eq(boothook.status(o), "ligado")
+        -- trocou por um sem o ponto: não mexe no script, volta para o EmulationStation e diz por quê
+        local changed = ORIGINAL:gsub('  esdir="%$%(dirname %$0%)"\n', '  esdir=/usr/bin/emulationstation\n')
+        assert(fsutil.writeAtomic(o.script, changed))
+        m, msg = boothook.recheck("biblioteca", o)
+        T.eq(m, "es"); T.ok(msg and msg:find("voltou para EmulationStation", 1, true), msg)
+        T.eq(fsutil.readAll(o.script), changed); T.eq(fsutil.exists(o.conf), false)
+        -- sem permissão para reinstalar: fica como está, sem aviso (tenta de novo na próxima vez)
+        local o2 = setup()
+        o2.run = function() return false end
+        o2.writable = function() return false end
+        m, msg = boothook.recheck("livro", o2)
+        T.eq(m, "livro"); T.eq(msg, nil)
+    end,
 }

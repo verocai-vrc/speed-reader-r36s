@@ -150,4 +150,22 @@ function M.apply(mode, opts)
     return true, M.MESSAGES[mode]
 end
 
+M.GONE = "O ArkOS mudou o script do EmulationStation e o leitor não consegue mais abrir ao ligar. "
+    .. "\"Ao ligar o console\" voltou para EmulationStation."
+
+-- Ao abrir o leitor: o gancho escolhido ainda está lá? Uma atualização do ArkOS pode ter trocado o script. Devolve o
+-- modo que vale agora e a mensagem para a pessoa (nil se não há o que dizer).
+function M.recheck(mode, opts)
+    if mode == "es" then return mode, nil end
+    local status = M.status(opts)
+    if status == "desligado" then
+        if M.apply(mode, opts) then return mode, "O leitor voltou a abrir ao ligar." end
+        return mode, nil
+    elseif status == "sem-ponto" then
+        os.remove(opts.conf or M.CONF)
+        return "es", M.GONE
+    end
+    return mode, nil
+end
+
 return M

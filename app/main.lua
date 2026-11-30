@@ -120,10 +120,16 @@ function love.load(arg)
         end
     end
 
-    -- uma atualização do ArkOS apagou o gancho: reinstala e avisa
-    if cfg.bootMode ~= "es" and ctx.boothook.status() == "desligado" then
-        local ok = ctx.boothook.apply(cfg.bootMode)
-        if ok then app:push(require("message_screen").new("O leitor voltou a abrir ao ligar.")) end
+    -- uma atualização do ArkOS apagou o gancho: reinstala e avisa; se tirou o ponto do gancho, volta para o ES e avisa
+    local okHook, bootMode, hookMsg = pcall(boothook.recheck, cfg.bootMode, hookOpts)
+    if okHook then
+        if bootMode ~= cfg.bootMode then
+            cfg.bootMode = bootMode
+            pcall(st.saveConfig, st, cfg)
+        end
+        if hookMsg then app:push(require("message_screen").new(hookMsg)) end
+    else
+        log("gancho: " .. tostring(bootMode))
     end
 
     -- o diagnóstico também vai para o log.txt (bateria, hora, fuso, RTC, suspensão, gancho, dicionários)
