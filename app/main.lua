@@ -45,6 +45,7 @@ function love.load(arg)
     love.mouse.setVisible(false)
     local p = paths.detect(appDir)
     p.data = os.getenv("LEITOR_DADOS") or p.data
+    p.dicts = os.getenv("LEITOR_DICIONARIOS") or p.dicts
     local st = store.new(p.data)
     local cfg = st:loadConfig()
     -- tema noturno: a hora é lida no máximo uma vez por minuto
@@ -60,6 +61,12 @@ function love.load(arg)
         stats = require("stats").load(p.data),
         battery = require("battery").new({ root = os.getenv("LEITOR_BATERIA"), file = p.data .. "/bateria.txt" }),
     }
+    -- dicionários abertos na primeira consulta de cada idioma
+    local dicts = {}
+    ctx.dictionaries = { get = function(lang)
+        if dicts[lang] == nil then dicts[lang] = require("dictionary").open(p.dicts, lang) or false end
+        return dicts[lang] or nil
+    end }
     app = App.new(ctx)
     ctx.app = app
     inp = input.new()

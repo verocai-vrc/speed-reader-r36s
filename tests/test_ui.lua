@@ -70,6 +70,35 @@ local function pageFor(r, cfg)
     return s
 end
 
+-- Dicionários de exemplo (tests/fixtures/dict) convertidos uma vez.
+local fixtureDicts
+local function dicts()
+    if not fixtureDicts then
+        local dir = os.tmpname()
+        os.remove(dir)
+        os.execute("mkdir -p '" .. dir .. "'")
+        for _, lang in ipairs({ "pt", "en" }) do
+            assert(os.execute("python3 tools/dicionario.py tests/fixtures/dict/mini-" .. lang .. ".df " .. lang
+                .. " '" .. dir .. "' >/dev/null"))
+        end
+        local cache = {}
+        fixtureDicts = { get = function(lang)
+            if cache[lang] == nil then cache[lang] = require("dictionary").open(dir, lang) or false end
+            return cache[lang] or nil
+        end }
+    end
+    return fixtureDicts
+end
+
+-- Painel Consultar aberto com `opts`; `dictionaries` padrão: os de exemplo.
+local function lookupFor(opts, onPop, dictionaries)
+    local s = require("lookup_screen").new(opts)
+    s.app = { pop = onPop or function() end }
+    s.ctx = { cfg = store.DEFAULT_CONFIG, dictionaries = dictionaries or dicts(), now = function() return 0 end }
+    s:enter()
+    return s
+end
+
 local function sentences()
     local b = bookbuilder.new()
     b:paragraph("Um dois. Três quatro. Cinco seis. Sete oito.")
@@ -389,27 +418,103 @@ return {
         T.eq(#got, 2); T.eq(got[2].label, "3")
         T.eq(#Reader.notesNear(book, 1), 0)
     end,
-    ["nota: → passa para a próxima, ← volta e B fecha"] = function()
-        local Note = require("note_screen")
-        local s = Note.new({ { label = "1", text = "um" }, { label = "2", text = "dois" }, { label = "3", text = "três" } }, 1)
+    ["consulta: aba Nota, → passa para a próxima, ← volta e B fecha"] = function()
         local popped = false
-        s.app = { pop = function() popped = true end }
-        s.ctx = { cfg = store.DEFAULT_CONFIG }
-        s:enter()
+        local s = lookupFor({ word = "um", lang = "pt", noteStart = 1,
+            notes = { { label = "1", text = "um" }, { label = "2", text = "dois" }, { label = "3", text = "três" } } },
+            function() popped = true end)
+        T.eq(s.tabs[s.tab], "nota"); T.eq(s.k, 1)
         s:button("right"); T.eq(s.k, 2)
         s:button("left"); s:button("left"); T.eq(s.k, 1)
+        s:button("right"); s:button("l1"); s:button("r1") -- volta à aba Nota na mesma nota
+        T.eq(s.tabs[s.tab], "nota"); T.eq(s.k, 2)
         s:button("b"); T.ok(popped)
     end,
-    ["leitura: R3 abre a nota mais recente; sem nota, aviso"] = function()
+    ["leitura: R3 abre o dicionário da palavra atual"] = function()
         local book = sentences()
         local r, pushed = readerFor(book)
-        r.session:seek(4)
+        r.ctx.dictionaries = { get = function() return nil end }
+        r.session:seek(3); r.session:play(0)
         r:button("r3", false, 100)
-        T.eq(#pushed, 0); T.eq(r.toast.text, "Nenhuma nota nesta frase")
+        local s = pushed[1]
+        T.eq(s.opts.word, book.words[3]); T.eq(s.opts.lang, "pt"); T.eq(s.opts.notes, nil)
+        T.ok(not r.session:playing(), "devia pausar")
+        s.app, s.ctx = { pop = function() end }, r.ctx
+        s:enter(); T.eq(s.tabs[s.tab], "pt"); T.eq(#s.tabs, 2)
+    end,
+    ["leitura: R3 com nota na frase abre na aba Nota"] = function()
+        local book = sentences()
+        local r, pushed = readerFor(book)
+        r.ctx.dictionaries = { get = function() return nil end }
         book.notes = { { at = 2, label = "1", text = "a" }, { at = 3, label = "2", text = "b" }, { at = 5, label = "3", text = "c" } }
         r.session:seek(6)
         r:button("r3", false, 200)
-        T.eq(#pushed[1].notes, 2); T.eq(pushed[1].k, 2); T.eq(pushed[1].notes[2].label, "3")
+        local s = pushed[1]
+        T.eq(#s.opts.notes, 2); T.eq(s.opts.noteStart, 2); T.eq(s.opts.notes[2].label, "3")
+        s.app, s.ctx = { pop = function() end }, r.ctx
+        s:enter(); T.eq(s.tabs[s.tab], "nota"); T.eq(s.k, 2); T.eq(#s.tabs, 3)
+    end,
+    ["leitura: idioma do dicionário vem do texto e fica gravado"] = function()
+        local b = bookbuilder.new()
+        b:paragraph("The man and the dog went to the river, and it was cold. He was tired of the road.")
+        local r, pushed, saved = readerFor(b:build({ title = "T" }))
+        r.ctx.dictionaries = { get = function() return nil end }
+        r:button("r3", false, 10)
+        T.eq(pushed[1].opts.lang, "en")
+        pushed[1].opts.onLang("pt")
+        T.eq(saved[#saved].dictLang, "pt")
+        local r2, pushed2 = readerFor(r.book, { index = 1, count = r.book:count(), dictLang = "pt" })
+        r2.ctx.dictionaries = r.ctx.dictionaries
+        r2:button("r3", false, 10)
+        T.eq(pushed2[1].opts.lang, "pt")
+    end,
+    ["consulta: L1/R1 trocam de aba e gravam o idioma"] = function()
+        local langs = {}
+        local s = lookupFor({ word = "foi", lang = "pt", onLang = function(l) langs[#langs + 1] = l end })
+        T.eq(s.tabs[s.tab], "pt")
+        s:button("r1"); T.eq(s.tabs[s.tab], "en"); T.eq(langs[1], "en")
+        s:button("r1"); T.eq(s.tabs[s.tab], "en") -- sem aba de nota: para no inglês
+        s:button("l1"); T.eq(s.tabs[s.tab], "pt"); T.eq(langs[2], "pt")
+    end,
+    ["consulta: ←/→ trocam de verbete e B fecha"] = function()
+        local found = {}
+        local popped = false
+        local s = lookupFor({ word = "foi", lang = "pt", onFound = function(res, lang) found[#found + 1] = lang .. ":" .. res.key end },
+            function() popped = true end)
+        T.eq(s.k, 1); T.eq(#s.entries, 2); T.eq(s.entries[1].head, "ser")
+        T.eq(found[1], "pt:foi")
+        s:button("right"); T.eq(s.k, 2)
+        s:button("right"); T.eq(s.k, 2)
+        s:button("left"); T.eq(s.k, 1)
+        s:button("down"); s:button("up")
+        s:button("b"); T.ok(popped)
+    end,
+    ["consulta: sem dicionário, aviso"] = function()
+        local s = lookupFor({ word = "casa", lang = "pt" }, nil, { get = function() return nil end })
+        T.eq(s.message, "Dicionário não instalado. No PC, rode o instalador com os dicionários (veja o README).")
+        T.eq(#s.entries, 0)
+    end,
+    ["consulta: sem definição, parecidas"] = function()
+        local s = lookupFor({ word = "Corre,", lang = "pt" })
+        T.ok(s.message:find("^Nenhuma definição para "), s.message)
+        T.ok(#s.similar >= 1 and #s.similar <= 3, tostring(#s.similar))
+        T.ok(table.concat(s.similar, ","):find("correr", 1, true), table.concat(s.similar, ","))
+    end,
+    ["consulta: desenha verbete, nota e aviso sem erro"] = function()
+        local g = love.graphics
+        local mt = getmetatable(g)
+        setmetatable(g, { __index = function() return function() end end })
+        local t = require("theme").get("grafite")
+        local ok, err = pcall(function()
+            local s = lookupFor({ word = "correram", lang = "pt", notes = { { label = "1", text = "Uma nota." } } })
+            s.ctx.theme = function() return t end
+            s:draw(); s:button("r1"); s:button("r1"); s:draw()
+            local e = lookupFor({ word = "zzz", lang = "en" })
+            e.ctx.theme = function() return t end
+            e:draw()
+        end)
+        setmetatable(g, mt)
+        T.ok(ok, err)
     end,
     ["leitura: L3 repete a frase devagar"] = function()
         local r = readerFor(sentences())
@@ -417,15 +522,20 @@ return {
         r:button("l3", false, 100)
         T.eq(r.session:index(), 3); T.ok(r.session:isSlow()); T.ok(r.session:playing())
     end,
-    ["página: R3 abre as notas do parágrafo"] = function()
+    ["página: R3 consulta a palavra do cursor, com as notas do parágrafo"] = function()
         local book = sentences()
         book.notes = { { at = 2, label = "1", text = "a" }, { at = 7, label = "2", text = "b" } }
         local r, pushed = readerFor(book)
+        r.ctx.dictionaries = { get = function() return nil end }
         local s = require("page_screen").new(r)
         s.app = { push = function(_, scr) pushed[#pushed + 1] = scr end, pop = function() end }
         s.ctx = r.ctx; s:enter()
         s:button("r3")
-        T.eq(#pushed[#pushed].notes, 2); T.eq(pushed[#pushed].k, 1)
+        local o = pushed[#pushed].opts
+        T.eq(o.word, book.words[1]); T.eq(#o.notes, 2); T.eq(o.tab, nil) -- palavra sem nota: abre no dicionário
+        s:button("rright"); s:button("r3")
+        o = pushed[#pushed].opts
+        T.eq(o.word, book.words[2]); T.eq(o.tab, "nota"); T.eq(o.noteStart, 1) -- palavra com a chamada da nota
     end,
     ["app: soltar um botão vai para a tela do topo"] = function()
         local App = require("app")

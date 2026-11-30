@@ -40,6 +40,7 @@ function M:enter()
     end
     self.item.oldWords = nil
     self.finished = (p and p.finished == true) or false
+    self.dictLang = p and (p.dictLang == "pt" or p.dictLang == "en") and p.dictLang or nil
     if cfg.resumeContext then index = self.book:sentenceStart(index) end -- retoma do começo da frase
     self.session = session.new(self.book, cfg, index)
     self.marks = bookmarks.load(store.dir, self.item.key)
@@ -57,6 +58,17 @@ function M.pagesLabel(book)
     return (last.kind == "virtual" and "~" or "") .. last.label
 end
 
+-- Idioma do dicionário do livro: o gravado no progresso ou, na primeira consulta, o do texto.
+function M:dictLanguage()
+    if not self.dictLang then self.dictLang = require("dictionary").detect(self.book.words, 3000) end
+    return self.dictLang
+end
+
+function M:setDictLanguage(lang)
+    self.dictLang = lang
+    self:save(self.ctx.now())
+end
+
 -- Rótulo da página da palavra i: "89" (impressa), "~12" (virtual) ou nil (antes da primeira ou sem páginas).
 function M.currentPageLabel(book, i)
     local k = book:pageOf(i)
@@ -72,7 +84,7 @@ function M:save(now)
         title = book.title ~= "" and book.title or self.item.title, count = book:count(),
         cacheVersion = storelib.CACHE_VERSION, author = book.author or "", remainingMs = s:remainingMs(),
         finished = self.finished, chapters = #book.chapters, pagesLabel = M.pagesLabel(book), images = #book.images,
-        pageLabel = M.currentPageLabel(book, s:index()) })
+        pageLabel = M.currentPageLabel(book, s:index()), dictLang = self.dictLang })
     s:saved(now)
 end
 
@@ -278,12 +290,12 @@ function M:button(name, rep, now)
         self:saveMarks()
         self:showToast(added and "Marcado" or "Marca removida", now)
     elseif name == "r3" and not rep then
-        local notes = M.notesNear(self.book, s:index())
-        if #notes == 0 then
-            self:showToast("Nenhuma nota nesta frase", now)
-        else
-            self.app:push(require("note_screen").new(notes, #notes)) -- começa pela mais recente
-        end
+        if s:playing() then s:pause(now) end
+        local i = s:index()
+        local notes = M.notesNear(self.book, i)
+        self.app:push(require("lookup_screen").new({ word = self.book.words[i] or "",
+            notes = #notes > 0 and notes or nil, noteStart = #notes, -- a nota mais recente primeiro
+            lang = self:dictLanguage(), onLang = function(lang) self:setDictLanguage(lang) end }))
     elseif name == "l3" and not rep then s:replaySlow(now)
     elseif name == "select+up" or name == "select+down" then
         local b = self.ctx.brightness
@@ -589,7 +601,7 @@ function M:draw()
 
     if not playing then
         local hints = { { "A", "ler" }, { "X", "página" }, { "Y", "navegar" } }
-        if #M.notesNear(self.book, i) > 0 then hints[#hints + 1] = { "R3", "nota" } end
+        hints[#hints + 1] = { "R3", "consultar" }
         hints[#hints + 1] = { "Start", "ajustes" }
         hints[#hints + 1] = { "B", M.backLabel(self.ctx) }
         draw.hints(hints, t, draw.H - 70)

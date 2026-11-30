@@ -12,6 +12,7 @@ function M.detect(appDir, env)
         app = appDir,
         books = root .. "/books",
         data = appDir .. "/dados",
+        dicts = appDir .. "/dicionarios",
         esSystems = env.ES_SYSTEMS or "/etc/emulationstation/es_systems.cfg",
         esSettings = home .. "/.emulationstation/es_settings.cfg",
         themesDirs = { root .. "/themes", env.ETC_THEMES or "/etc/emulationstation/themes" },

@@ -187,12 +187,14 @@ function M:button(name)
         self.app:push(require("image_screen").new({ images = self.images, total = #self.book.images,
             bookPath = self.reader.item.path, onDone = function() end }))
     elseif name == "r3" then
+        -- consulta a palavra do cursor; as notas do parágrafo ficam na aba Nota, aberta se o cursor está na chamada
         local notes = self.book:notesIn(self.first, self.last)
-        if #notes > 0 then
-            self.app:push(require("note_screen").new(notes, 1))
-        else
-            self.toast = { text = "Nenhuma nota neste parágrafo", untilT = self.ctx.now() + 1500 }
+        local opts = { word = self:cursorWord(), notes = #notes > 0 and notes or nil, lang = self.reader:dictLanguage(),
+            onLang = function(lang) self.reader:setDictLanguage(lang) end }
+        for k, n in ipairs(notes) do
+            if n.at == self.cursor then opts.tab, opts.noteStart = "nota", k break end
         end
+        self.app:push(require("lookup_screen").new(opts))
     elseif name == "b" then self.app:pop()
     end
 end
@@ -257,9 +259,8 @@ function M:draw()
         draw.hints({ { "X", "solte para voltar" } }, t)
         return
     end
-    local hints = { { "A", "ler daqui" }, { "rs", "palavra" }, { "lr", "parágrafo" }, { "ud", "rolar" } }
-    if #self.images > 0 then hints[#hints + 1] = { "Y", "imagem" } end
-    if next(self.noteAt) then hints[#hints + 1] = { "R3", "nota" } end
+    local hints = { { "A", "ler daqui" }, { "rs", "palavra" }, { "R3", "consultar" } }
+    if #self.images > 0 then hints[#hints + 1] = { "Y", "imagem" } else hints[#hints + 1] = { "lr", "parágrafo" } end
     hints[#hints + 1] = { "B", "voltar" }
     draw.hints(hints, t)
     if self.toast and self.ctx.now() < self.toast.untilT then draw.toast(self.toast.text, t) end

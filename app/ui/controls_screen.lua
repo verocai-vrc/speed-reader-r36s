@@ -31,12 +31,13 @@ local RIGHT = {
     { "Y", "navegar", 256, { ABXY.x - ABXY.gap, ABXY.y } },
     { "A", "ler e pausar", 280, { ABXY.x + ABXY.gap, ABXY.y } },
     { "B", "voltar", 304, { ABXY.x, ABXY.y + ABXY.gap } },
-    { "R3", "nota", 330, { STICK_R.x + 12, STICK_R.y } },
+    { "R3", "consultar", 330, { STICK_R.x + 12, STICK_R.y } },
+    { "rs", "palavra (pausado)", 356, { STICK_R.x + 10, STICK_R.y + 8 } },
 }
 M.FOOTER = "Segurar Select: este mapa · Select + cima ou baixo: brilho · Select + Start: sair"
 
 local function badgeW(label)
-    if label == "ud" or label == "lr" then return 30 end
+    if label == "ud" or label == "lr" or label == "rs" then return 30 end
     return math.max(22, draw.ui(14):getWidth(label) + 12)
 end
 
