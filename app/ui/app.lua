@@ -55,6 +55,21 @@ function App:draw()
     if top and top.draw then top:draw() end
 end
 
+-- Avisos com prazo que as telas guardam em toast, level ou summary ({ untilT = ms }).
+local TIMED = { "toast", "level", "summary" }
+
+-- A tela do topo muda sozinha agora (lendo, animando, aviso na tela)? Sem isso, o laço principal só redesenha depois
+-- de um botão, de uma troca de tela ou uma vez por segundo.
+function App:busy(now)
+    local top = self:top()
+    if not top then return false end
+    for _, k in ipairs(TIMED) do
+        local v = top[k]
+        if type(v) == "table" and v.untilT and now < v.untilT then return true end
+    end
+    return top.busy ~= nil and top:busy(now) == true
+end
+
 -- O sistema acordou: avisa todas as telas, do topo para a base.
 function App:wake(info)
     for i = #self.stack, 1, -1 do

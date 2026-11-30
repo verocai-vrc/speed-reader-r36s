@@ -10,6 +10,8 @@ function M.new(item)
     return setmetatable({ item = item, fraction = 0 }, M)
 end
 
+function M:busy() return true end
+
 function M:enter()
     local store, item = self.ctx.store, self.item
     self.started = love.timer.getTime()

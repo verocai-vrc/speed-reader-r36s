@@ -180,6 +180,14 @@ function M:cover()
     self:save(self.ctx.now())
 end
 
+-- Muda sozinha agora: lendo, esperando o X segurado virar espiada, ou com o aviso de página. O contexto ao retomar
+-- aparece no redesenho de cada segundo.
+function M:busy(now)
+    if self.session:playing() then return true end
+    if self.xDownAt and not self.peeking then return true end
+    return M.pageNotice(self.session, now) ~= nil
+end
+
 -- O sistema dormiu (botão de energia ou descanso): a leitura fica pausada, com o contexto na tela.
 function M:wake()
     self.xDownAt, self.peeking, self.peekView = nil, false, nil

@@ -20,6 +20,7 @@ local hourAt = -math.huge -- última leitura da hora para o tema noturno
 local dimmedFrom -- brilho bruto de antes do descanso escurecer a tela
 local swallowed = {} -- botões cujo aperto só acendeu a tela: a repetição e o soltar também não contam
 local statusAt = -math.huge
+local drawNow = true -- algo mudou na tela por um botão ou ao acordar: desenhar no próximo quadro
 
 local function now() return math.floor(love.timer.getTime() * 1000) end
 
@@ -183,8 +184,10 @@ function love.update()
         inp:reset()
         swallowed = {}
         app:wake(woke)
+        drawNow = true
     end
     for _, e in ipairs(inp:poll(t)) do
+        drawNow = true
         if not swallow(e, t) then
             if e.release then app:release(e.name, t) else app:button(e.name, e.rep, t) end
         end
@@ -211,6 +214,46 @@ end
 
 function love.draw()
     app:draw()
+end
+
+-- Laço principal do LÖVE 11 com repouso: com a tela do topo ocupada (lendo, animando, aviso), desenha todo quadro;
+-- parada, processa eventos e atualiza a cada 30 ms e só redesenha depois de um botão, de uma troca de tela, quando
+-- deixa de estar ocupada, ou uma vez por segundo (relógio e bateria).
+local IDLE_S, REDRAW_MS = 0.03, 1000
+function love.run()
+    if love.load then love.load(love.arg.parseGameArguments(arg), arg) end
+    if love.timer then love.timer.step() end
+    local lastDraw, wasBusy, lastTop = -math.huge, nil, nil
+    return function()
+        if love.event then
+            love.event.pump()
+            for name, a, b, c, d, e, f in love.event.poll() do
+                if name == "quit" then
+                    if not love.quit or not love.quit() then return a or 0 end
+                end
+                love.handlers[name](a, b, c, d, e, f)
+                -- eixos mexem por ruído do analógico; o que eles fazem chega pelo input (drawNow)
+                if name ~= "gamepadaxis" and name ~= "joystickaxis" then drawNow = true end
+            end
+        end
+        local dt = love.timer and love.timer.step() or 0
+        if love.update then love.update(dt) end
+        local t = now()
+        -- a captura de tela conta quadros desenhados: ocupado até ela sair
+        local busy = app:busy(t) or #actions > 0 or shotFile ~= nil
+        local top = app:top()
+        if busy or drawNow or busy ~= wasBusy or top ~= lastTop or t - lastDraw >= REDRAW_MS then
+            if love.graphics and love.graphics.isActive() then
+                love.graphics.origin()
+                love.graphics.clear(love.graphics.getBackgroundColor())
+                if love.draw then love.draw() end
+                love.graphics.present()
+            end
+            lastDraw, drawNow = t, false
+        end
+        wasBusy, lastTop = busy, top
+        if love.timer then love.timer.sleep(busy and 0.001 or IDLE_S) end
+    end
 end
 
 function love.gamepadpressed(_, button) inp:gamepadPressed(button, now()) end

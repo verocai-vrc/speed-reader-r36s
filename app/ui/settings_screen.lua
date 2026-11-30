@@ -192,6 +192,9 @@ function M:button(name)
     end
 end
 
+-- A prévia da aba Ritmo está sempre lendo.
+function M:busy() return M.TABS[self.tab].name == "Ritmo" end
+
 -- Na aba Ritmo, a prévia lê a frase de exemplo com o ritmo de verdade e recomeça 600 ms depois do fim.
 function M:update(now)
     if M.TABS[self.tab].name ~= "Ritmo" then return end

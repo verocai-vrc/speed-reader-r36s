@@ -198,6 +198,61 @@ return {
         app:saveAll()
         T.eq(table.concat(saved, ","), "topo,base,config,stats")
     end,
+    ["app: ocupado segue a tela do topo"] = function()
+        local App = require("app")
+        local app = App.new({})
+        T.eq(app:busy(0), false)
+        app:push({ busy = function() return true end })
+        T.eq(app:busy(0), true)
+        local top = {}
+        app:push(top)
+        T.eq(app:busy(0), false)
+        top.toast = { text = "x", untilT = 100 }
+        T.eq(app:busy(50), true); T.eq(app:busy(100), false)
+        top.level = { untilT = 200 }; T.eq(app:busy(150), true)
+        top.summary = { untilT = 300 }; T.eq(app:busy(250), true); T.eq(app:busy(300), false)
+    end,
+    ["leitura: ocupada lendo e com aviso; parada e sem aviso, não"] = function()
+        local r = readerFor(sentences())
+        T.eq(r:busy(0), false)
+        r:button("a", false, 0); T.eq(r:busy(10), true)
+        r.session:pause(20); T.eq(r:busy(30), false)
+        -- X apertado: ocupada até o parágrafo aparecer por cima; depois, parada
+        r:button("x", false, 100); T.eq(r:busy(110), true)
+        r:update(500); T.ok(r.peeking); T.eq(r:busy(510), false)
+        r:release("x", 600)
+        -- aviso de página por 1,5 s
+        r.session.lastPageTurn = function() return { kind = "virtual", label = "2" }, 1000 end
+        T.eq(r:busy(1200), true); T.eq(r:busy(2500), false)
+    end,
+    ["biblioteca: ocupada enquanto gera capas"] = function()
+        local lib = require("library_screen").new()
+        T.eq(lib:busy(0), false)
+        lib.coverQueue = { {} }
+        T.eq(lib:busy(0), true)
+        lib.coverQueue = {}
+        T.eq(lib:busy(0), false)
+    end,
+    ["telas: carregando, prévia do Ritmo e imagem com direcional segurado ficam ocupadas"] = function()
+        T.eq(require("loading_screen").new({}):busy(0), true)
+        local Settings = require("settings_screen")
+        local s = Settings.new()
+        local cfg = {}
+        for k, v in pairs(store.DEFAULT_CONFIG) do cfg[k] = v end
+        s.ctx = { cfg = cfg, now = function() return 0 end, store = { saveConfig = function() end } }
+        s.app = {}
+        s:enter()
+        T.eq(s:busy(0), false)
+        s:button("r1"); T.eq(Settings.TABS[s.tab].name, "Ritmo"); T.eq(s:busy(0), true)
+        local held = {}
+        local im = require("image_screen").new({ images = {} })
+        im.ctx = { held = function(name) return held[name] end }
+        im.image, im.zoom = {}, 2
+        T.eq(im:busy(0), false)
+        held.rright = true; T.eq(im:busy(0), true)
+        im.zoom = 1; T.eq(im:busy(0), false)
+        im.table = {}; T.eq(im:busy(0), true)
+    end,
     ["leitura: acordar pausa a leitura e mostra o contexto na hora"] = function()
         local r = readerFor(sentences())
         r:button("a", false, 0); r:update(10)

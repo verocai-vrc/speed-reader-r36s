@@ -31,6 +31,9 @@ function M:scan()
 end
 
 function M:enter() self:scan() end
+
+-- Gerando capas: cada uma aparece quando fica pronta.
+function M:busy() return self.coverQueue ~= nil and #self.coverQueue > 0 end
 function M:resume()
     self.selected, self.top = 1, 1
     self:scan()

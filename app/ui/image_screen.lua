@@ -72,6 +72,15 @@ function M.new(opts)
     return setmetatable({ opts = opts, k = opts.start or 1, tableSize = 2 }, M)
 end
 
+-- Direcional ou analógico segurado move a imagem ampliada ou a tabela.
+function M:busy()
+    if not self.table and not (self.image and self.zoom ~= 1) then return false end
+    for name in pairs(DIRS) do
+        if self.ctx.held(name) then return true end
+    end
+    return false
+end
+
 function M:enter()
     self:show(math.max(1, math.min(self.k, #self.opts.images)))
 end
