@@ -4,3 +4,4 @@ app/dados/
 shots/
 *.tmp
 parity/.build/
+.dicionarios/
