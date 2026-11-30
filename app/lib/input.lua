@@ -1,6 +1,7 @@
 -- Entrada: gamepad (botões e eixos) e teclado viram nomes lógicos, com repetição ao segurar e eventos de soltar.
 -- O Select é modificador: o toque chega 500 ms depois de soltar (se o Start vier antes, é a saída), segurado
--- 600 ms vira "selecthold", e Select + cima/baixo viram "select+up"/"select+down".
+-- 600 ms vira "selecthold", e Select + cima/baixo viram "select+up"/"select+down". O analógico esquerdo é o
+-- direcional; o direito vira "rleft"/"rright"/"rup"/"rdown".
 local M = {}
 local I = {}
 I.__index = I
@@ -15,16 +16,18 @@ local KEYS = {
     tab = "x", c = "y", ["return"] = "start", kpenter = "start", pageup = "l1", pagedown = "r1",
     home = "l2", ["end"] = "r2", f1 = "select", v = "l3", n = "r3",
 }
-local REPEATS = { up = true, down = true, left = true, right = true, l1 = true, r1 = true }
+local REPEATS = { up = true, down = true, left = true, right = true, l1 = true, r1 = true,
+    rleft = true, rright = true, rup = true, rdown = true }
 local PRESS, RELEASE = 0.6, 0.3
 M.QUIT_WINDOW_MS = 500
 M.SELECT_HOLD_MS = 600
+M.R3_GUARD_MS = 250 -- clique do analógico direito logo depois de movê-lo é ignorado (foi sem querer)
 local SELECT_COMBO = { up = "select+up", down = "select+down" }
 
 function M.new(opts)
     opts = opts or {}
     return setmetatable({ delay = opts.delay or 350, interval = opts.interval or 90, holders = {}, held = {},
-        queue = {}, axisState = {} }, I)
+        queue = {}, axisState = {}, r3Blocked = {}, rightMovedAt = -math.huge }, I)
 end
 
 function I:push(name, rep)
@@ -41,6 +44,10 @@ end
 
 function I:press(name, source, now)
     self:flushSelectTap(now)
+    if name == "r3" and now and now - self.rightMovedAt < M.R3_GUARD_MS then
+        self.r3Blocked[source] = true
+        return
+    end
     local h = self.holders[name]
     if h then
         h[source] = true
@@ -65,6 +72,10 @@ function I:press(name, source, now)
 end
 
 function I:release(name, source, now)
+    if name == "r3" and self.r3Blocked[source] then
+        self.r3Blocked[source] = nil
+        return
+    end
     local h = self.holders[name]
     if not h then return end
     h[source] = nil
@@ -114,6 +125,11 @@ function I:gamepadAxis(axis, value, now)
     elseif axis == "lefty" then
         self:axisDirection("y-", "up", -value, now)
         self:axisDirection("y+", "down", value, now)
+    elseif axis == "rightx" or axis == "righty" then
+        if math.abs(value) > RELEASE and now then self.rightMovedAt = now end
+        local id = axis == "rightx" and "rx" or "ry"
+        self:axisDirection(id .. "-", axis == "rightx" and "rleft" or "rup", -value, now)
+        self:axisDirection(id .. "+", axis == "rightx" and "rright" or "rdown", value, now)
     end
 end
 
@@ -156,7 +172,7 @@ end
 
 -- Esquece tudo o que está pressionado (ao trocar de tela ou perder o foco).
 function I:reset()
-    self.holders, self.held, self.axisState, self.queue = {}, {}, {}, {}
+    self.holders, self.held, self.axisState, self.queue, self.r3Blocked = {}, {}, {}, {}, {}
     self.selectDown, self.selectTapAt = nil, nil
 end
 
