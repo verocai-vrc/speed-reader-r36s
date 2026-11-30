@@ -41,6 +41,7 @@ mkdir -p "$bin"
 cat > "$bin/systemctl" <<'FIM'
 #!/usr/bin/env bash
 if [ "$1" = "is-active" ]; then [ "${AUTOSUSP_ATIVO:-1}" = 1 ]; exit $?; fi
+if [ "$1" = "is-enabled" ]; then [ "${AUTOSUSP_HABILITADO:-1}" = 1 ]; exit $?; fi
 echo "systemctl $*" >> "$LOG_OUT"
 FIM
 cat > "$bin/sudo" <<'FIM'
@@ -64,7 +65,11 @@ st=$?
 set -e
 [ "$st" = 3 ] || falha "status do LÖVE perdido: $st"
 [ "$(cat "$base/log5")" = "$esperado" ] || falha "autosuspend com erro: $(cat "$base/log5")"
-LOG_OUT="$base/log6" AUTOSUSP_ATIVO=0 abrir
-[ "$(cat "$base/log6")" = "love" ] || falha "autosuspend inativo: $(cat "$base/log6")"
+LOG_OUT="$base/log6" AUTOSUSP_ATIVO=0 AUTOSUSP_HABILITADO=0 abrir
+[ "$(cat "$base/log6")" = "love" ] || falha "autosuspend desligado no sistema: $(cat "$base/log6")"
+# no boot (gancho do ES) a suspensão pode estar habilitada mas ainda na fila para começar: parar cancela a partida
+LOG_OUT="$base/log7" AUTOSUSP_ATIVO=0 abrir
+esperado7="$(printf 'systemctl stop --no-block autosuspend\nlove\nsystemctl start autosuspend')"
+[ "$(cat "$base/log7")" = "$esperado7" ] || falha "autosuspend ainda começando: $(cat "$base/log7")"
 
 echo "lançador ok"

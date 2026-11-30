@@ -30,9 +30,15 @@ fi
 
 # A suspensão automática do ArkOS dormiria o console no meio da leitura (o RSVP não usa botões): o próprio leitor
 # cuida do descanso. Ela volta quando o leitor fecha, por qualquer motivo.
+# No boot (gancho do ES) ela pode estar habilitada mas ainda na fila para começar: um stop cancela essa partida
+# (--no-block: o boot nunca espera por ele).
 AUTOSUSP=""
-if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet autosuspend 2>/dev/null; then
-    sudo -n systemctl stop autosuspend >/dev/null 2>&1 && AUTOSUSP=1
+if command -v systemctl >/dev/null 2>&1; then
+    if systemctl is-active --quiet autosuspend 2>/dev/null; then
+        sudo -n systemctl stop autosuspend >/dev/null 2>&1 && AUTOSUSP=1
+    elif systemctl is-enabled --quiet autosuspend 2>/dev/null; then
+        sudo -n systemctl stop --no-block autosuspend >/dev/null 2>&1 && AUTOSUSP=1
+    fi
 fi
 religar() { [ -n "$AUTOSUSP" ] && sudo -n systemctl start autosuspend >/dev/null 2>&1; AUTOSUSP=""; }
 trap religar EXIT
