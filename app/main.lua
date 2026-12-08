@@ -74,6 +74,10 @@ function love.load(arg)
     local onDevice = fsutil.exists("/home/ark/.config") and os.getenv("LEITOR_SEM_ENERGIA") ~= "1"
     ctx.power = power.new({ run = run, cfg = cfg, enabled = onDevice,
         rtc = os.getenv("LEITOR_RTC") or (onDevice and power.RTC) or false })
+    -- registro de energia (dados/energia.txt) para investigar reinícios: só no console, ou com LEITOR_ENERGIA=1
+    local logPower = onDevice or os.getenv("LEITOR_ENERGIA") == "1"
+    ctx.powerlog = require("powerlog").new({ file = logPower and (p.data .. "/energia.txt") or nil,
+        root = os.getenv("LEITOR_BATERIA") })
     -- data, hora e fuso do sistema (fora do console os comandos não rodam)
     local sysRun = onDevice and run or function() return false end
     ctx.clock = { zoneinfo = clock.ZONEINFO, localtime = os.getenv("LEITOR_LOCALTIME") or clock.LOCALTIME,
@@ -135,6 +139,7 @@ function love.load(arg)
     -- o diagnóstico também vai para o log.txt (bateria, hora, fuso, RTC, suspensão, gancho, dicionários)
     local okDiag, lines = pcall(require("diag").lines, ctx)
     if okDiag then for _, l in ipairs(lines) do log(l) end else log("diagnóstico: " .. tostring(lines)) end
+    ctx.powerlog:event("início", nil, ctx.boot and "boot" or (ctx.direct and "livro" or ""))
 
     -- sem internet o console nunca acerta a hora: relógio claramente errado avisa uma vez
     if clock.looksWrong(tonumber(os.date("%Y")) or 0) then
@@ -203,11 +208,13 @@ local function rest(t, wall)
     elseif ev == "sleep" then
         app:saveAll()
         ctx.battery:save()
+        ctx.powerlog:event("dormir")
         undim() -- acorda com a tela normal
         if not ctx.power:suspend() then dim() end
     elseif ev == "poweroff" then
         app:saveAll()
         ctx.battery:save()
+        ctx.powerlog:event("desligar", nil, "dormiu demais")
         ctx.power:clearAlarm()
         undim()
         ctx.power:poweroff()
@@ -220,6 +227,7 @@ love.errorhandler = require("crash").handler({
     log = log,
     clock = function() return love.timer.getTime() end,
     cleanup = {
+        function() ctx.powerlog:event("erro") end,
         function() ctx.power:clearAlarm() end,
         function() undim() end,
         function() app:saveAll() end,
@@ -239,6 +247,7 @@ function love.update()
         swallowed = {}
         app:wake(woke)
         drawNow = true
+        ctx.powerlog:event("acordou", nil, string.format("dormiu %ds", math.floor(woke.slept + 0.5)))
     end
     for _, e in ipairs(inp:poll(t)) do
         drawNow = true
@@ -248,6 +257,7 @@ function love.update()
     end
     if #actions > 0 then runActions(t) end
     app:update(t)
+    ctx.powerlog:tick(t, { reading = ctx.readingNow })
     rest(t, wall)
     if shotFile and #actions == 0 and t >= nextActionAt then
         framesAfterActions = (framesAfterActions or 0) + 1
@@ -318,6 +328,7 @@ function love.keyreleased(key) inp:keyReleased(key, now()) end
 function love.focus(focused) if not focused then inp:reset() end end
 
 function love.quit()
+    ctx.powerlog:event("saída")
     app:shutdown()
     ctx.battery:save()
     ctx.power:clearAlarm()

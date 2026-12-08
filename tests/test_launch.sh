@@ -72,4 +72,57 @@ LOG_OUT="$base/log7" AUTOSUSP_ATIVO=0 abrir
 esperado7="$(printf 'systemctl stop --no-block autosuspend\nlove\nsystemctl start autosuspend')"
 [ "$(cat "$base/log7")" = "$esperado7" ] || falha "autosuspend ainda começando: $(cat "$base/log7")"
 
+# 5) diagnóstico de reinícios: log anterior guardado, status anotado, dmesg e pstore uma vez por boot
+dados="$raiz/ports/leitor-rsvp/dados"
+rm -rf "$dados"
+cat > "$bin/dmesg" <<'FIM'
+#!/usr/bin/env bash
+echo "rk817: ON source 0x80 OFF source 0x04"
+FIM
+cat > "$base/love-fala" <<'FIM'
+#!/usr/bin/env bash
+echo "[leitor] sessão $SESSAO"
+exit "${LOVE_STATUS:-0}"
+FIM
+chmod +x "$bin/dmesg" "$base/love-fala"
+mkdir -p "$base/pstore"
+echo "Kernel panic - teste" > "$base/pstore/console-ramoops-0"
+echo "aaaaaaaa-1111-2222-3333-444444444444" > "$base/boot_id"
+sessao() {
+    PATH="$bin:$PATH" LEITOR_LOVE="$base/love-fala" LEITOR_BOOT_ID="$base/boot_id" LEITOR_PSTORE="$base/pstore" \
+        SESSAO="$1" LOVE_STATUS="${2:-0}" LOG_OUT=/dev/null bash "$raiz/ports/leitor-rsvp/abrir.sh" || true
+}
+sessao 1 137
+grep -q "sessão 1" "$dados/log.txt" || falha "log da sessão 1: $(cat "$dados/log.txt")"
+grep -q "LÖVE saiu com status 137" "$dados/log.txt" || falha "status não anotado: $(cat "$dados/log.txt")"
+grep -q "rk817: ON source" "$dados/log.txt" || falha "saída anormal sem o fim do dmesg"
+boots=("$dados"/diag/boot-*-aaaaaaaa)
+[ "${#boots[@]}" = 1 ] && [ -d "${boots[0]}" ] || falha "pasta do boot: ${boots[*]}"
+grep -q "rk817" "${boots[0]}/dmesg.txt" || falha "dmesg do boot"
+grep -q "Kernel panic" "${boots[0]}/pstore/console-ramoops-0" || falha "pstore do boot"
+sessao 2
+grep -q "sessão 1" "$dados/diag/log-1.txt" || falha "log anterior não guardado"
+grep -q "sessão 2" "$dados/log.txt" || falha "log da sessão 2"
+grep -q "status 0" "$dados/log.txt" || falha "status 0 não anotado"
+grep -q "rk817" "$dados/log.txt" && falha "saída normal não precisa do dmesg"
+[ "$(ls -d "$dados"/diag/boot-* | wc -l)" = 1 ] || falha "mesmo boot gravou de novo"
+for n in 3 4 5 6 7 8; do sessao "$n"; done
+[ "$(ls "$dados"/diag/log-*.txt | wc -l)" = 5 ] || falha "guarda só 5 logs antigos: $(ls "$dados/diag")"
+grep -q "sessão 7" "$dados/diag/log-1.txt" || falha "log-1 é o mais recente"
+grep -q "sessão 3" "$dados/diag/log-5.txt" || falha "log-5 é o mais antigo"
+# boot novo sem pstore: pasta nova, sem a subpasta pstore
+echo "bbbbbbbb-1111" > "$base/boot_id"
+rm -f "$base/pstore/"*
+sessao 9
+novo=("$dados"/diag/boot-*-bbbbbbbb)
+[ -d "${novo[0]}" ] || falha "boot novo sem pasta"
+[ -e "${novo[0]}/pstore" ] && falha "pstore vazio não precisa de pasta"
+# só os 10 boots mais recentes
+for n in 01 02 03 04 05 06 07 08 09 10 11; do mkdir -p "$dados/diag/boot-20200101-0000$n-velho$n"; done
+echo "cccccccc-1111" > "$base/boot_id"
+sessao 10
+[ "$(ls -d "$dados"/diag/boot-* | wc -l)" = 10 ] || falha "mais de 10 boots: $(ls "$dados/diag")"
+[ -d "$dados/diag/boot-20200101-000001-velho01" ] && falha "boot mais velho não foi apagado"
+ls -d "$dados"/diag/boot-*-cccccccc >/dev/null || falha "boot atual apagado"
+
 echo "lançador ok"

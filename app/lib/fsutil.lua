@@ -88,6 +88,24 @@ local function writeAndSync(path, content)
     return ok and true or false
 end
 
+-- Acrescenta `content` ao fim de `path` e força para o disco: a linha sobrevive a um corte de energia logo depois.
+function M.appendSync(path, content)
+    if C then
+        local f = C.fopen(path, "ab")
+        if f == nil then return false end
+        local n = C.fwrite(content, 1, #content, f)
+        local ok = tonumber(n) == #content and C.fflush(f) == 0
+        if ok then C.fsync(C.fileno(f)) end
+        C.fclose(f)
+        return ok
+    end
+    local f = io.open(path, "ab")
+    if not f then return false end
+    local ok = f:write(content) and f:flush()
+    f:close()
+    return ok and true or false
+end
+
 -- Grava em <path>.tmp, força para o disco e renomeia por cima: um desligamento no meio
 -- deixa o arquivo antigo intacto (o .tmp órfão é ignorado na leitura).
 function M.writeAtomic(path, content)

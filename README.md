@@ -141,6 +141,26 @@ Tudo em **Ajustes → Sistema**:
 - **Diagnóstico:** bateria, hora local e UTC, fuso, RTC, suspensão, gancho do boot e dicionários. O mesmo texto
   vai para `ports/leitor-rsvp/dados/log.txt` cada vez que o leitor abre.
 
+### Investigar reinícios
+
+O ArkOS não guarda o log do sistema entre um boot e outro, então o próprio leitor registra o que precisa em
+`ports/leitor-rsvp/dados/`:
+
+- **`energia.txt`:** uma linha por minuto e uma a cada evento (`início`, `dormir`, `acordou`, `desligar`,
+  `saída`, `erro`), com bateria (`bat`, tensão `v`, corrente `ma`, `st`), memória livre do sistema (`livre`),
+  memória do Lua (`lua`), temperatura e se estava lendo. Cada linha vai para o cartão na hora: se o console apagar
+  de repente, a última linha antes do `início` seguinte mostra como estavam a bateria e a memória. Passando de
+  512 KB, vira `energia.txt.1`.
+- **`log.txt`** e **`diag/log-1.txt` … `log-5.txt`:** a saída do leitor desta vez e das cinco anteriores (antes,
+  cada abertura apagava a anterior). No fim, o `abrir.sh` anota o status de saída do LÖVE: 0 é normal, 137 é
+  processo morto (por exemplo, memória acabando) e 139 é falha de segmentação. Saída anormal leva junto o fim do
+  `dmesg`.
+- **`diag/boot-<data>-<id>/`:** uma pasta por boot (as 10 mais recentes) com o `dmesg.txt` do boot e, se o kernel
+  anterior caiu sem cortar a energia, o `pstore/` com o log dele.
+
+Como ler: um `início` logo depois de uma linha `minuto` com `lendo=1`, sem `saída`, `dormir` ou `desligar` entre
+as duas, é queda (energia ou travamento). Se a `v` vinha caindo ou a `livre` encolhendo, aí está a pista.
+
 ## Botões
 
 Segure **Select** durante a leitura para ver o mapa dos botões na tela.
